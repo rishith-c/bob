@@ -1,9 +1,105 @@
-// Voice lane (Varun). Text in, ElevenLabs audio out.
-// Without ELEVENLABS_API_KEY it returns no audio; the page still shows the line as text.
-async function speak({ text } = {}) {
-  if (!process.env.ELEVENLABS_API_KEY || !text) return { audio: null, simulated: true };
-  // TODO(voice): call ElevenLabs text-to-speech with ELEVENLABS_VOICE_ID and return { audio: base64 mp3, simulated: false }.
-  return { audio: null, simulated: true };
+// Voice lane (Varun). ElevenLabs in and out. Keys stay here; the page only gets audio and text.
+//   speak({ text, slow? })      -> { audio: base64 mp3 | null, simulated, model?, ms?, cached?, error? }
+//   listen({ audio, mime? })    -> { text: string | null, simulated, model?, ms?, error? }
+// Without ELEVENLABS_API_KEY (or on any provider error) both return simulated results, so the page falls back to
+// captions and typed input and the demo never breaks.
+//
+// .env:
+//   ELEVENLABS_API_KEY    required for live voice
+//   ELEVENLABS_VOICE_ID   Bob's voice (a stock voice id from elevenlabs.io > Voices > Copy voice ID)
+//   ELEVENLABS_TTS_MODEL  optional, default eleven_v4_turbo (~100 ms latency); falls back to eleven_flash_v2_5
+//   ELEVENLABS_STT_MODEL  optional, default scribe_v3; falls back to scribe_v2
+//   ELEVENLABS_LANGUAGE   optional ISO code for speech to text, default en
+const API = 'https://api.elevenlabs.io/v1';
+const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';               // a premade stock voice, used only if no voice id is set
+const TTS_MODELS = () => unique([process.env.ELEVENLABS_TTS_MODEL, 'eleven_v4_turbo', 'eleven_flash_v2_5']);
+const STT_MODELS = () => unique([process.env.ELEVENLABS_STT_MODEL, 'scribe_v3', 'scribe_v2']);
+const unique = (xs) => [...new Set(xs.filter(Boolean))];
+const live = () => !!process.env.ELEVENLABS_API_KEY;
+
+// Repeat and replayed lines come back instantly instead of costing another request.
+const cache = new Map();
+const CACHE_MAX = 80;
+function remember(key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
 }
 
-module.exports = { speak };
+// A model the account can't use (or that doesn't exist) is skipped for the rest of the session.
+const dead = new Set();
+const modelProblem = (status, body) => (status === 400 || status === 404 || status === 422) && /model/i.test(body);
+
+async function speak({ text, slow = false } = {}) {
+  text = typeof text === 'string' ? text.trim() : '';
+  if (!live() || !text) return { audio: null, simulated: true };
+  const voice = process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE;
+  let lastError = 'no text to speech model available';
+  for (const model of TTS_MODELS().filter((m) => !dead.has('tts:' + m))) {
+    const key = `${voice}|${model}|${slow ? 's' : 'n'}|${text}`;
+    if (cache.has(key)) return { audio: cache.get(key), simulated: false, model, ms: 0, cached: true };
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${API}/text-to-speech/${encodeURIComponent(voice)}/stream?output_format=mp3_44100_128`, {
+        method: 'POST',
+        headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        body: JSON.stringify({
+          text, model_id: model,
+          voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: slow ? 0.85 : 1 },
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) {
+        const body = (await res.text()).slice(0, 300);
+        if (modelProblem(res.status, body)) { dead.add('tts:' + model); lastError = `${model}: ${body}`; continue; }
+        throw new Error(`ElevenLabs TTS ${res.status}: ${body}`);
+      }
+      const audio = Buffer.from(await res.arrayBuffer()).toString('base64');
+      if (!audio) throw new Error('ElevenLabs TTS returned no audio');
+      remember(key, audio);
+      return { audio, simulated: false, model, ms: Date.now() - t0 };
+    } catch (e) {
+      console.error('voice: speak failed:', e.message);
+      return { audio: null, simulated: true, error: e.message };
+    }
+  }
+  console.error('voice: speak failed:', lastError);
+  return { audio: null, simulated: true, error: lastError };
+}
+
+async function listen({ audio, mime = 'audio/webm' } = {}) {
+  if (!live() || !audio) return { text: null, simulated: true };
+  const bytes = Buffer.from(audio, 'base64');
+  if (bytes.length < 800) return { text: '', simulated: false, error: 'too short' };   // a tap, not speech
+  const ext = /ogg/.test(mime) ? 'ogg' : /mp4|m4a|aac/.test(mime) ? 'm4a' : /wav/.test(mime) ? 'wav' : 'webm';
+  let lastError = 'no speech to text model available';
+  for (const model of STT_MODELS().filter((m) => !dead.has('stt:' + m))) {
+    const form = new FormData();
+    form.append('model_id', model);
+    form.append('file', new Blob([bytes], { type: mime }), `speech.${ext}`);
+    form.append('tag_audio_events', 'false');
+    const lang = process.env.ELEVENLABS_LANGUAGE ?? 'en';             // set ELEVENLABS_LANGUAGE= (empty) to auto-detect
+    if (lang) form.append('language_code', lang);
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${API}/speech-to-text`, {
+        method: 'POST', headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY }, body: form,
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) {
+        const body = (await res.text()).slice(0, 300);
+        if (modelProblem(res.status, body)) { dead.add('stt:' + model); lastError = `${model}: ${body}`; continue; }
+        throw new Error(`ElevenLabs STT ${res.status}: ${body}`);
+      }
+      const json = await res.json();
+      return { text: String(json.text || '').trim(), simulated: false, model, ms: Date.now() - t0 };
+    } catch (e) {
+      console.error('voice: listen failed:', e.message);
+      return { text: null, simulated: true, error: e.message };
+    }
+  }
+  console.error('voice: listen failed:', lastError);
+  return { text: null, simulated: true, error: lastError };
+}
+
+module.exports = { speak, listen, _reset: () => { cache.clear(); dead.clear(); } };

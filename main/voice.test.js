@@ -1,0 +1,106 @@
+// Voice boundary tests: ElevenLabs is mocked, so these run with no key and no network.
+// node --test main/voice.test.js
+const { test, beforeEach, after } = require('node:test');
+const assert = require('node:assert/strict');
+const voice = require('./voice');
+
+const saved = { fetch: global.fetch, env: { ...process.env } };
+after(() => { global.fetch = saved.fetch; process.env = saved.env; });
+beforeEach(() => {
+  voice._reset();
+  process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_VOICE_ID: 'voice123' };
+  delete process.env.ELEVENLABS_TTS_MODEL; delete process.env.ELEVENLABS_STT_MODEL; delete process.env.ELEVENLABS_LANGUAGE;
+});
+const mp3 = Buffer.from('ID3fake-mp3-bytes');
+const ok = (body, type = 'audio/mpeg') => new Response(body, { status: 200, headers: { 'Content-Type': type } });
+const err = (status, body) => new Response(body, { status });
+const speech = Buffer.alloc(4000, 7).toString('base64');
+
+test('simulated without a key or text, and never calls the network', async () => {
+  let calls = 0;
+  global.fetch = async () => { calls++; return ok(mp3); };
+  delete process.env.ELEVENLABS_API_KEY;
+  assert.deepEqual(await voice.speak({ text: 'Hello' }), { audio: null, simulated: true });
+  assert.deepEqual(await voice.listen({ audio: speech }), { text: null, simulated: true });
+  process.env.ELEVENLABS_API_KEY = 'k';
+  assert.equal((await voice.speak({ text: '   ' })).simulated, true);
+  assert.equal((await voice.speak({})).simulated, true);
+  assert.equal((await voice.listen({})).simulated, true);
+  assert.equal(calls, 0);
+});
+
+test('speak: streams TTS with the voice, model and speed, returns base64 mp3', async () => {
+  let req;
+  global.fetch = async (url, init) => { req = { url, init }; return ok(mp3); };
+  const r = await voice.speak({ text: 'Turn the bracket.', slow: true });
+  assert.equal(r.simulated, false);
+  assert.equal(Buffer.from(r.audio, 'base64').toString(), mp3.toString());
+  assert.match(req.url, /\/v1\/text-to-speech\/voice123\/stream\?output_format=mp3_44100_128$/);
+  assert.equal(req.init.headers['xi-api-key'], 'test-only-key');
+  const body = JSON.parse(req.init.body);
+  assert.equal(body.text, 'Turn the bracket.');
+  assert.equal(body.model_id, 'eleven_v4_turbo');
+  assert.equal(body.voice_settings.speed, 0.85);
+});
+
+test('speak: repeats come from the cache', async () => {
+  let calls = 0;
+  global.fetch = async () => { calls++; return ok(mp3); };
+  await voice.speak({ text: 'Again' });
+  const r = await voice.speak({ text: 'Again' });
+  assert.equal(r.cached, true);
+  assert.equal(calls, 1);
+  await voice.speak({ text: 'Again', slow: true });           // a different speed is a different clip
+  assert.equal(calls, 2);
+});
+
+test('speak: an unavailable model falls back to Flash v2.5 and stays skipped', async () => {
+  const models = [];
+  global.fetch = async (_u, init) => {
+    const m = JSON.parse(init.body).model_id; models.push(m);
+    return m === 'eleven_v4_turbo' ? err(400, '{"detail":{"status":"model_not_found","message":"model not available"}}') : ok(mp3);
+  };
+  assert.equal((await voice.speak({ text: 'One' })).model, 'eleven_flash_v2_5');
+  assert.equal((await voice.speak({ text: 'Two' })).model, 'eleven_flash_v2_5');
+  assert.deepEqual(models, ['eleven_v4_turbo', 'eleven_flash_v2_5', 'eleven_flash_v2_5']);
+});
+
+test('speak: auth, quota and network errors become captions-only, without leaking the key', async () => {
+  for (const f of [async () => err(401, 'invalid api key'), async () => err(429, 'quota exceeded'), async () => { throw new Error('offline'); }]) {
+    voice._reset();
+    global.fetch = f;
+    const r = await voice.speak({ text: 'Hi' });
+    assert.equal(r.audio, null);
+    assert.equal(r.simulated, true);
+    assert.ok(r.error);
+    assert.ok(!r.error.includes('test-only-key'));
+  }
+});
+
+test('listen: sends the recording to Scribe and returns the transcript', async () => {
+  let req;
+  global.fetch = async (url, init) => { req = { url, init }; return ok(JSON.stringify({ text: ' next step ' }), 'application/json'); };
+  const r = await voice.listen({ audio: speech, mime: 'audio/webm;codecs=opus' });
+  assert.deepEqual([r.text, r.simulated, r.model], ['next step', false, 'scribe_v3']);
+  assert.match(req.url, /\/v1\/speech-to-text$/);
+  const form = req.init.body;
+  assert.equal(form.get('model_id'), 'scribe_v3');
+  assert.equal(form.get('language_code'), 'en');
+  assert.equal(form.get('file').name, 'speech.webm');
+  assert.equal(form.get('file').size, 4000);
+});
+
+test('listen: falls back to scribe_v2, ignores taps, and survives errors', async () => {
+  const models = [];
+  global.fetch = async (_u, init) => {
+    const m = init.body.get('model_id'); models.push(m);
+    return m === 'scribe_v3' ? err(422, 'unknown model_id') : ok(JSON.stringify({ text: 'look' }), 'application/json');
+  };
+  assert.equal((await voice.listen({ audio: speech })).text, 'look');
+  assert.deepEqual(models, ['scribe_v3', 'scribe_v2']);
+  assert.equal((await voice.listen({ audio: Buffer.alloc(50).toString('base64') })).text, '');   // too short to be speech
+  global.fetch = async () => err(500, 'boom');
+  voice._reset();
+  const r = await voice.listen({ audio: speech });
+  assert.deepEqual([r.text, r.simulated], [null, true]);
+});
