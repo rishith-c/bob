@@ -9,6 +9,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { HDRLoader } from '../vendor/three/addons/loaders/HDRLoader.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from '../vendor/three/addons/geometries/RoundedBoxGeometry.js';
+import { Rope, Tube, route, separate as separateRopes, ROPE_SUB } from './ropes.js';
 import { createFinish } from './finish.js';
 import { createMaterials, buildPart, mountPose, PARTS, FRAME, ASM, matTexture, matWearTexture, noiseTexture, PLATE, BOARD, DRIVER_STANDOFF, unoHole } from './parts.js';
 
@@ -55,7 +56,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
 
   // ---------- light: dusk. One warm desk lamp pools on the mat; the window behind is fading blue ----------
   scene.environmentIntensity = 0.16;
-  const lamp = new THREE.SpotLight(0xffc285, 2.2, 1.8, 0.4, 0.8, 2); // ~2700 K; a pool about 45 cm across, soft edge
+  const lamp = new THREE.SpotLight(0xffe2c6, 2.2, 1.8, 0.4, 0.8, 2); // a warm lamp as a camera white-balanced for it sees it: warm, but a green mask stays green; a pool about 45 cm across, soft edge
   lamp.position.set(-0.082, 0.544, -0.127); lamp.target.position.set(0, 0, 0); lamp.intensity = 1.81; // over the middle of the 46 cm mat, pool to its edges (see lampOver)
   lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.radius = 4; lamp.shadow.bias = -0.0001; lamp.shadow.normalBias = 0.0008;
   Object.assign(lamp.shadow.camera, { near: 0.2, far: 1.6 });
@@ -261,7 +262,6 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   function curve(pts) { return new THREE.CatmullRomCurve3(pts, false, 'centripetal'); }
   function setTube(m, c, r) { m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(c, 56, r, 7, false); }
   function updateWires() {
-    updateLessons();
     for (const side of ['left', 'right']) {
       const mo = parts.get(`motor:${side}`), tip = leadTip[side];
       leads[side].forEach((m) => (m.visible = mo.visible && mo.userData.hd));
@@ -328,7 +328,10 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // Until every detected part has its HD twin, the capture stays on the mat as the stand-in (a real photo, never a
   // procedural model). A twin that lands opens a soft hole where it lies in the photo and stands up in it.
   let seenNow = [];
-  const photoHeld = () => photo.visible && seenNow.some((o) => !o.userData.hd);
+  // Only a part whose model is on its way holds the photo. A part the library has no model for is drawn as its
+  // outline and name (ghosts, below) and never keeps the old photo on the mat: the photo is one moment, the bench moves.
+  let libIds = null;
+  const photoHeld = () => photo.visible && seenNow.some((o) => !o.userData.hd && (!libIds || libIds.has(o.userData.def.id)));
   function updateHoles() {
     const U = photoMat.uniforms; let i = 0;
     for (const o of seenNow) {
@@ -574,6 +577,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (text === libText) return true; libText = text;
     let manifest; try { manifest = JSON.parse(text); } catch { return true; }
     const list = (Array.isArray(manifest) ? manifest : manifest.parts || []).filter((e) => e && e.id && (e.file || e.glb));
+    libIds = new Set(list.flatMap((e) => [e.id, ...(e.aliases || [])]));
     const loader = new GLTFLoader(), fresh = [];
     await Promise.all(list.map(async (entry) => {
       const sig = JSON.stringify(entry), ids = [entry.id, ...(entry.aliases || [])];
@@ -586,7 +590,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
         libDone.set(entry.id, sig);
       } catch (e) { console.warn('twin: library part skipped', entry.id, e?.message); }
     }));
-    if (!fresh.length) return true;
+    if (!fresh.length) { if (photo.visible && !photoHeld() && phase !== 'layout') dissolvePhoto(2.6); return true; }
     for (const o of fresh) {
       o.userData.ground = null; o.userData.leads = null;
       if (o.userData.seen) o.userData.kitPose = poseFromSeen(o, o.userData.seen); else o.userData.kitPose = kitPose(o, o.userData.def.kit);
@@ -809,13 +813,22 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const keys = kind === 'screw' ? [...parts.keys()].filter((k) => k.startsWith(`screw:${side}`) || k.startsWith('screw:')) : [['plate', 'driver', 'battery', 'pi'].includes(kind) ? kind : `${kind}:${side}`];
     return keys.map((k) => parts.get(k)).find((o) => o && seenNow.includes(o)) || seenNow.find((o) => o.userData.def.id === parts.get(keys[0])?.userData.def.id);
   }
+  // Every playStep call takes a number. A queued step that is no longer the newest (a fast Next) lands instantly in its
+  // end state: the wire in place, the part mounted, no hand, no camera move. Only the newest step is shown.
+  let stepSeq = 0;
   async function playStep(step) {
+    const mine = ++stepSeq;
     return serial(async () => {
-      stopPT();
-      const sc = step?.scene; if (benchScan) fadeScan();
-      if (!sc || !sc.part) { await shoot(SHOTS.build(), 1.6); await wait(1.0); settle(); return; }
+      const skipped = mine !== stepSeq;
+      if (!skipped) stopPT();
+      const sc = step?.scene; if (benchScan && !skipped) fadeScan();
+      if (!sc || !sc.part) { if (skipped) return; await shoot(SHOTS.build(), 1.6); await wait(1.0); settle(); return; }
       const [tid, tpin] = String(sc.target || '').split(':'), kit = /^(plate|bracket|motor|wheel|driver|battery|pi|screw|cable|jumper)$/.test(sc.part), lib = !kit && (drawn(sc.part) || drawn(tid));
       for (const o of parts.values()) releaseHold(o); // the last step's demonstration gives way to what the camera sees
+      if (skipped) {
+        if (lib) { const host = drawn(tid) || lib, pin = tpin || sc.pin, at = closeShot(host, pin).aim.clone(); await handLib(sc, host, pin, at, true).catch((e) => console.warn('twin: skipped step', e?.message || e)); return; }
+        const { kind, side } = partKey(sc); timeScale = 0; try { await act(sc, kind, side); } finally { timeScale = 1; } return;
+      }
       if (lib) { // a library part: a hand shows the step at the exact pin, then the camera pushes in on it and holds
         const host = drawn(tid) || lib, pin = tpin || sc.pin, shot = closeShot(host, pin);
         hideLabel();
@@ -1183,21 +1196,22 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   const handSide = (az) => (Math.sin(az) > 0 ? 'left' : 'right');
   function handShot(points, side) { // the hand's working view: everything it touches, from the side its arm stays clear of
     const b = new THREE.Box3().setFromPoints(points), c = b.getCenter(new THREE.Vector3()), span = b.getSize(new THREE.Vector3()).length();
-    return { aim: c.setY(c.y + 0.015), r: Math.max(0.3, span * 1.5 + 0.2), polar: 50 * deg, az: (side === 'right' ? -1 : 1) * 58 * deg, fov: 26, drift: 0.3 };
+    return { aim: c.setY(c.y + 0.015), r: Math.max(0.3, span * 1.5 + 0.2), polar: 40 * deg, az: (side === 'right' ? -1 : 1) * 100 * deg, fov: 26, drift: 0.3 }; // the arm reaches in from the maker's side: watch from beyond square to it, and from higher, so it never stands between the lens and the pin
   }
   const roomy = (s) => s && !s.macro && s.r >= 0.28 && s.polar >= 25 * deg; // wide enough to watch a hand in
   function topOf(o) { const b = bodyBox(o); return b.getCenter(new THREE.Vector3()).setY(b.max.y); }
 
   // A library step: the hand does scene.action at the named pin (or on the part), carrying the part when there is one.
-  async function handLib(sc, host, pin, at) {
+  async function handLib(sc, host, pin, at, instant = false) { // instant: a skipped step lands in its end state, no hand, no camera
     const action = HAND_ACT[sc.action] || 'point';
     if (!pin) at = topOf(host);
     // a jumper the camera has not seen still shows up for the lesson: one end already on the `from` pin, the other loose
-    if (action === 'plug' && pin && host.userData.def.id !== 'arduino-uno' && (/jumper|dupont|wire/i.test(sc.part) || drawn(sc.part))) return lessonPlug(sc, host, pin, at);
+    if (action === 'plug' && pin && host.userData.def.id !== 'arduino-uno' && (/jumper|dupont|wire/i.test(sc.part) || drawn(sc.part))) return lessonPlug(sc, host, pin, at, instant);
     const obj = drawn(sc.part), mover = obj && obj !== host ? obj : null;
     let final = null;
     if (mover && ['place', 'attach', 'plug'].includes(action)) final = landing(mover, at, action, host);
     else if (mover && action === 'flip') { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI).multiply(mover.quaternion); final = grounded(mover, { p: mover.position.clone(), q }); }
+    if (instant) { if (final) applyPose(mover, final); return; }
     const side = handSide(W.az + user.az), pts = [at]; if (final) pts.push(handBox(mover).centre);
     macroTarget = 0; await shoot(handShot(pts, side), reduced ? 0 : 1.8, { stagger: 0.15 });
     if (final) return handCarry(action, mover, final, side);
@@ -1210,7 +1224,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   const PIN_LEN = 0.006, HOUSING = 0.014, PITCH = 0.00254, WIRE_R = 0.00065, UPV = new THREE.Vector3(0, 1, 0);
   const plasticMat = new THREE.MeshPhysicalMaterial({ color: 0x161616, roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.45, specularIntensity: 0.6 });
   const holeMat = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.9 });
-  const wireMats = new Map(), wireMat = (c) => { if (!wireMats.has(c)) wireMats.set(c, new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 })); return wireMats.get(c); };
+  const wireMats = new Map(), wireMat = (c) => { if (!wireMats.has(c)) wireMats.set(c, new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.25, emissive: c, emissiveIntensity: 0.06 })); return wireMats.get(c); };
   const lessons = new Map();
   function housing(n) { // mouth (the open end) at the origin, body up +Y, the wire leaves the closed top end
     const g = new THREE.Group(), w = PITCH * n - 0.00012, t = PITCH - 0.00012;
@@ -1242,54 +1256,167 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     return { p: at.clone().setY(PITCH / 2 + 0.0001), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y))) };
   }
   const pinColour = (pin) => (/GND/i.test(pin) ? 0x1c1c1c : /VCC|V\+|5V|3V3|VIN/i.test(pin) ? 0xc8231d : /SDA/i.test(pin) ? 0xe0b81c : /SCL/i.test(pin) ? 0x1f8f45 : 0x2a64c8);
-  function updateLessons() {
-    const boxes = [...parts.values()].filter((o) => o.visible && o.userData.hd).map((o) => new THREE.Box3().setFromObject(o).expandByScalar(0.0008));
-    const floorAt = (p) => { let y = WIRE_R + 0.001; for (const b of boxes) if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z) y = Math.max(y, b.max.y + WIRE_R); return y; };
-    for (const L of lessons.values()) {
-      if (!L.a.visible || !L.dirty) continue;
-      L.dirty = !!L.live;
-      L.a.updateMatrixWorld(true); L.b?.updateMatrixWorld(true);
-      L.colours.forEach((c, i) => {
-        const off = new THREE.Vector3((i - (L.colours.length - 1) / 2) * PITCH, HOUSING, 0);
-        const p0 = L.a.localToWorld(off.clone()), d0 = UPV.clone().transformDirection(L.a.matrixWorld);
-        let p3, d3;
-        if (L.b) { p3 = L.b.localToWorld(off.clone()); d3 = UPV.clone().transformDirection(L.b.matrixWorld); }
-        else { const side = new THREE.Vector3(-L.fromDir.z, 0, L.fromDir.x).multiplyScalar((i - 1) * 0.0013); p3 = L.fromPt.clone().add(side); d3 = L.fromDir.clone(); }
-        const p1 = p0.clone().addScaledVector(d0, 0.012), p2 = p3.clone().addScaledVector(d3, 0.012), span = p1.distanceTo(p2);
-        const m1 = p1.clone().lerp(p2, 0.33), m2 = p1.clone().lerp(p2, 0.67); m1.y -= span * 0.35; m2.y -= span * 0.35;
-        const raw = new THREE.CatmullRomCurve3([p0, p1, m1, m2, p2, p3], false, 'centripetal').getSpacedPoints(64);
-        const pts = raw.map((p) => { const f = Math.min(p.distanceTo(p0), p.distanceTo(p3)) < 0.009 ? WIRE_R + 0.001 : floorAt(p); if (p.y < f) p.y = f; return p; }); // never under the mat, never through a board
-        const tube = L.tubes[i]; tube.geometry.dispose(); tube.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, WIRE_R, 8, false); tube.visible = true;
-      });
+  // ---------- wire physics: every lesson wire is a rope (ropes.js) pinned to the back of its housings ----------
+  const ropes = []; const ROPE_STATE = { ms: 0 };
+  const partFrames = new Map(); // part -> { m, inv, key }: its pose as the ropes last saw it
+  // A part's obstacle frame stands upright whatever way the part lies (a servo on its side too): turned only about the
+  // vertical to the part's heading, with its boxes re-fitted around the part's own boxes in that frame. So "up" in
+  // the frame is up in the world: a wall is a wall, a board top is a top.
+  const _corner = new THREE.Vector3(), _ax = new THREE.Vector3();
+  function uprightFrame(mw, c, f) {
+    let best = -1, yaw = 0;
+    for (let a = 0; a < 3; a++) { _ax.setFromMatrixColumn(mw, a); const h = Math.hypot(_ax.x, _ax.z); if (h > best + 1e-6 && (a !== 1 || h > 0.7)) { best = h; yaw = Math.atan2(-_ax.z, _ax.x); } if (a === 0 && h > 0.7) break; }
+    f.m.makeRotationY(yaw).setPosition(_corner.setFromMatrixPosition(mw).setY(0)); f.inv.copy(f.m).invert();
+    const refit = (b, out) => { out.makeEmpty(); for (let i = 0; i < 8; i++) out.expandByPoint(_corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(mw).applyMatrix4(f.inv)); return out; };
+    refit(c.body, f.body); f.surface = c.surface ? refit(c.surface, f.surface || new THREE.Box3()) : null;
+  }
+  function ropeObstacles() { // every drawn part: its body box in its own frame (a wall), and its board (a surface near its pins)
+    const out = []; let moved = false;
+    for (const o of parts.values()) {
+      if (!o.visible || !o.userData.hd) continue;
+      let c = o.userData.ropeBox;
+      if (!c) { c = o.userData.ropeBox = { body: hostLocalBox(o, /^(?!.*(wire|cable|lead|plug|connector)).*$/i), surface: hostLocalBox(o, /pcb/i) }; if (c.surface.isEmpty()) c.surface = null; }
+      // matrixWorld is current: every pose change goes through applyPose or the render
+      let f = partFrames.get(o); if (!f) { f = { seen: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), m: new THREE.Matrix4(), inv: new THREE.Matrix4(), body: new THREE.Box3(), surface: null }; partFrames.set(o, f); }
+      if (!f.seen.equals(o.matrixWorld)) { f.seen.copy(o.matrixWorld); uprightFrame(o.matrixWorld, c, f); moved = true; }
+      out.push({ host: o, m: f.m, inv: f.inv, body: f.body, surface: f.surface });
+    }
+    return { out, moved };
+  }
+  function housingEnd(h, xoff = 0) { // where a wire leaves the back of a housing, and its direction (the housing's +Y)
+    const p = new THREE.Vector3(), d = new THREE.Vector3(), off = new THREE.Vector3(xoff, HOUSING, 0);
+    return () => { h.updateMatrixWorld(true); p.copy(off).applyMatrix4(h.matrixWorld); d.set(0, 1, 0).transformDirection(h.matrixWorld); return { p, d }; };
+  }
+  function attach(L, h, host) { // a seated housing rides with its board when the board is moved
+    host.updateMatrixWorld(true); h.updateMatrixWorld(true);
+    L.attached = (L.attached || []).filter((a) => a.h !== h);
+    L.attached.push({ h, host, local: new THREE.Matrix4().copy(host.matrixWorld).invert().multiply(h.matrixWorld) });
+  }
+  const _am = new THREE.Matrix4();
+  function followHosts() {
+    for (const L of lessons.values()) for (const a of L.attached || []) {
+      if (a.h.parent !== scene) continue; // in a hand
+      _am.multiplyMatrices(a.host.matrixWorld, a.local);
+      if (!_am.equals(a.h.matrixWorld)) { _am.decompose(a.h.position, a.h.quaternion, a.h.scale); a.h.updateMatrixWorld(true); }
     }
   }
-  function lessonFor(key, n, colours) {
+  function settleRope(R, obs, steps = 420) { for (let s = 0; s < steps; s++) { R.rope.step(obs); if (s % 2 === 0) separateRopes(ropes.map((r) => r.rope)); } R.rope.awake = true; R.rope.win = 0; R.rope.age = 0; drawRope(R); }
+  let leadCheck = 0;
+  function stepRopes(dt) {
+    if (++leadCheck % 30 === 0) ensureServoLeads(); // a servo that has its model gets its own lead, lying beside it
+    if (!ropes.length) return false;
+    const t0 = performance.now();
+    followHosts();
+    const { out: obs, moved } = ropeObstacles();
+    for (const R of ropes) if (R.rope.pins() > 1e-6 || moved) R.rope.wake(); // a wire never grows: past its length it runs taut and straight
+    const live = ropes.filter((R) => R.rope.awake); if (!live.length) return false;
+    R_acc = Math.min(R_acc + dt, ROPE_SUB * 3);
+    while (R_acc >= ROPE_SUB) {
+      R_acc -= ROPE_SUB;
+      for (const R of ropes) if (R.rope.awake) { R.rope.step(obs); R.rope.rest(); }
+      separateRopes(ropes.map((r) => r.rope));
+    }
+    for (const R of live) drawRope(R);
+    ROPE_STATE.ms = performance.now() - t0;
+    return true;
+  }
+  let R_acc = 0;
+  const _c = [], _side = new THREE.Vector3(), _t = new THREE.Vector3(), _tp = new THREE.Vector3(), _h = new THREE.Vector3(), _q2 = new THREE.Quaternion();
+  function drawRope(R) {
+    const r = R.rope, T0 = R.tubes[0], M = T0.M, c = (R.c ||= new Float32Array(M * 3));
+    Tube.centre(r.x, r.n, T0.per, c);
+    if (R.tubes.length === 1) { T0.write(c); return; }
+    // a flat ribbon: three conductors side by side; the side vector is carried along the wire with as little twist as
+    // possible, and lies flat wherever the ribbon is on the mat
+    const k = R.tubes.length, outs = (R.outs ||= R.tubes.map(() => new Float32Array(M * 3)));
+    R.sideOf(_side);
+    for (let i = 0; i < M; i++) {
+      const a = Math.max(0, i - 1) * 3, z = Math.min(M - 1, i + 1) * 3; _t.set(c[z] - c[a], c[z + 1] - c[a + 1], c[z + 2] - c[a + 2]).normalize();
+      if (i > 0) { _q2.setFromUnitVectors(_tp, _t); _side.applyQuaternion(_q2); }
+      _side.addScaledVector(_t, -_side.dot(_t)).normalize(); _tp.copy(_t);
+      const low = clamp01(1 - (c[i * 3 + 1] - 0.0015) / 0.006); // near the mat: flat
+      if (low > 0) { _h.crossVectors(_t, Y_AXIS); if (_h.lengthSq() > 1e-6) { _h.normalize(); if (_h.dot(_side) < 0) _h.negate(); _side.lerp(_h, low).normalize(); } }
+      const s = i / (M - 1) * r.length, pitch = s < 0.012 ? 0.00254 + (0.00125 - 0.00254) * (s / 0.012) : 0.00125; // fanned out at the connector
+      for (let j = 0; j < k; j++) { const o = outs[j], f = (j - (k - 1) / 2) * pitch; o[i * 3] = c[i * 3] + _side.x * f; o[i * 3 + 1] = Math.max(R.tubes[j].radius, c[i * 3 + 1] + _side.y * f); o[i * 3 + 2] = c[i * 3 + 2] + _side.z * f; }
+    }
+    R.tubes.forEach((T, j) => T.write(outs[j]));
+  }
+  function newRope(L, { ends, hosts, colours, length, ribbon = false, seed }) {
+    const n = ribbon ? 64 : 52, rope = new Rope({ n, length, radius: ribbon ? 0.0019 : WIRE_R, floorR: ribbon ? 0.0006 : WIRE_R, ends, hosts, seed, minBend: ribbon ? 0.01 : 0.008 });
+    const tubes = colours.map((col) => { const T = new Tube(wireMat(col), ribbon ? 0.0006 : WIRE_R, n, { per: 6, radial: 12 }); scene.add(T.mesh); return T; });
+    const R = { rope, tubes, ribbon, sideOf: (v) => v.set(1, 0, 0) }; ropes.push(R); L.rope = R; return R;
+  }
+  function layRope(R, toward) { // first lie: around the parts it is not plugged into, then solved to rest before it is ever drawn
+    const { out: obs } = ropeObstacles(), r = R.rope; r.pins();
+    const a = new THREE.Vector3().fromArray(r.x, r.k * 3), b = new THREE.Vector3().fromArray(r.x, (r.n - 1 - r.k) * 3);
+    const walls = obs.filter((o) => o.host !== r.hosts[0] && o.host !== r.hosts[1]);
+    const path = route(a, b, walls); path[0] = a.clone(); path[path.length - 1] = b.clone();
+    const ab = b.clone().sub(a), side = toward ? Math.sign(-ab.z * toward.x + ab.x * toward.z) || 1 : undefined; // bow to the given side
+    r.lay(path, side); settleRope(R, obs);
+  }
+  function freeSpot(p, walls, step) { // nudge a point on the mat until it is clear of every part
+    for (let i = 0; i < 12; i++) { if (!walls.some((w) => { const l = p.clone().applyMatrix4(w.inv); return l.x > w.body.min.x - 0.012 && l.x < w.body.max.x + 0.012 && l.z > w.body.min.z - 0.012 && l.z < w.body.max.z + 0.012; })) return p; p.add(step); }
+    return p;
+  }
+  // The MG996R's own lead: a flat brown-red-orange ribbon, 300 mm, out of the bottom edge of the case end away from the
+  // output shaft, ending in a 3-pin female connector that lies on the mat beside the servo until a step plugs it in.
+  function ensureServoLeads() {
+    for (const s of parts.values()) {
+      if (s.userData.def.id !== 'mg996r' || !s.visible || !s.userData.hd || s.userData.lead) continue;
+      const box = hostLocalBox(s, /case/i); if (box.isEmpty()) continue;
+      const horn = anchorOf(s, 'horn'), hl = horn ? s.worldToLocal(horn.clone()) : box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), ax = size.x >= size.z ? 'x' : 'z', sgn = hl[ax] > c[ax] ? -1 : 1;
+      const exitL = c.clone(); exitL[ax] = sgn > 0 ? box.max[ax] + 0.0005 : box.min[ax] - 0.0005; exitL.y = box.min.y + 0.0028;
+      const dirL = new THREE.Vector3(); dirL[ax] = sgn;
+      const p = new THREE.Vector3(), d = new THREE.Vector3(), end = () => { p.copy(exitL).applyMatrix4(s.matrixWorld); d.copy(dirL).transformDirection(s.matrixWorld); return { p, d }; };
+      const e = end(), out = e.d.clone().setY(0).normalize(), perp = new THREE.Vector3(-out.z, 0, out.x);
+      const mb = new THREE.Box3().setFromObject(mat), mc = mb.getCenter(new THREE.Vector3()); if (perp.dot(mc.clone().sub(e.p)) < 0) perp.negate(); // curls toward the middle of the mat
+      const walls = ropeObstacles().out;
+      const spot = e.p.clone().addScaledVector(out, 0.19).addScaledVector(perp, 0.1).setY(0);
+      spot.x = THREE.MathUtils.clamp(spot.x, mb.min.x + 0.03, mb.max.x - 0.03); spot.z = THREE.MathUtils.clamp(spot.z, mb.min.z + 0.03, mb.max.z - 0.03);
+      freeSpot(spot, walls, perp.clone().multiplyScalar(0.015));
+      const L = lessonFor(`mg996r-lead:${s.name}`, 3); L.servo = s;
+      applyPose(L.a, lyingPose(spot, spot.clone().add(spot.clone().sub(e.p).setY(0)))); L.a.visible = true;
+      const R = newRope(L, { ends: [housingEnd(L.a), end], hosts: [null, s], colours: [0xe5751f, 0xc8231d, 0x5a3420], length: 0.3, ribbon: true, seed: 5 });
+      R.sideOf = (v) => v.set(1, 0, 0).transformDirection(L.a.matrixWorld);
+      s.userData.lead = L; layRope(R, perp);
+    }
+  }
+  function lessonFor(key, n) {
     let L = lessons.get(key); if (L) return L;
-    L = { a: housing(n), b: null, colours, tubes: colours.map((c) => { const t = new THREE.Mesh(new THREE.BufferGeometry(), wireMat(c)); t.castShadow = t.receiveShadow = true; t.visible = false; scene.add(t); return t; }), dirty: true, live: false };
-    lessons.set(key, L); return L;
+    L = { a: housing(n), b: null }; lessons.set(key, L); return L;
   }
   // scene: { part: 'jumper-ff', action: 'plug', from: 'raspberry-pi-4:3', target: 'pca9685:SDA' } or { part: 'mg996r', target: 'pca9685:ch0-PWM' }
-  async function lessonPlug(sc, host, pin, at) {
+  async function lessonPlug(sc, host, pin, at, instant = false) {
     const servo = /jumper|dupont|wire/i.test(sc.part) ? null : drawn(sc.part), n = servo ? 3 : 1;
-    let along = null;
-    if (servo) { const ch = String(pin).replace(/-.*$/, ''), pw = anchorOf(host, `${ch}-PWM`), vp = anchorOf(host, `${ch}-V+`), gn = anchorOf(host, `${ch}-GND`); if (pw && gn) { at = vp || pw.clone().lerp(gn, 0.5); along = gn.clone().sub(pw).normalize(); } }
-    const L = lessonFor(`${sc.part}|${sc.from || ''}>${sc.target}`, n, servo ? [0xe5751f, 0xc8231d, 0x5a3420] : [pinColour(pin)]);
-    let start = null;
-    if (servo) { // the lead leaves the servo case on the side facing the board
-      const b = bodyBox(servo), c = b.getCenter(new THREE.Vector3()), dir = at.clone().sub(c).setY(0).normalize();
-      const sz = b.getSize(new THREE.Vector3()), reach = Math.abs(dir.x) * sz.x / 2 + Math.abs(dir.z) * sz.z / 2;
-      L.fromPt = c.clone().addScaledVector(dir, reach + 0.001).setY(Math.max(WIRE_R + 0.001, b.min.y + sz.y * 0.3)); L.fromDir = dir; start = L.fromPt;
+    let along = null, L, start;
+    if (servo) {
+      const ch = String(pin).replace(/-.*$/, ''), pw = anchorOf(host, `${ch}-PWM`), vp = anchorOf(host, `${ch}-V+`), gn = anchorOf(host, `${ch}-GND`);
+      if (pw && gn) { at = vp || pw.clone().lerp(gn, 0.5); along = gn.clone().sub(pw).normalize(); }
+      ensureServoLeads(); L = servo.userData.lead; if (!L) return; start = L.a.getWorldPosition(new THREE.Vector3());
+      L.rope.rope.hosts[0] = host;
+      if (L.attached?.length) { L.attached = []; applyPose(L.a, lyingPose(start, start.clone().add(new THREE.Vector3(0, 0, 1)))); } // a replay starts from the mat
     } else {
+      const key = `${sc.from || ''}>${sc.target}`; L = lessonFor(key, 1);
       const [fid, fpin] = String(sc.from || '').split(':'), fh = fid && drawn(fid); start = fh && fpin ? anchorOf(fh, fpin) : null;
-      if (start) { L.b ||= housing(1); applyPose(L.b, femaleOn(fh, start, null, 1)); L.b.visible = true; }
-      else { L.fromPt = at.clone().add(new THREE.Vector3(-0.06, 0, 0.05)).setY(WIRE_R); L.fromDir = new THREE.Vector3(1, 0, 0); start = L.fromPt; }
+      if (!start) start = at.clone().add(new THREE.Vector3(-0.06, 0, 0.05)).setY(0);
+      if (fh && fpin) { L.b ||= housing(1); applyPose(L.b, femaleOn(fh, start, null, 1)); L.b.visible = true; attach(L, L.b, fh); }
+      const walls = ropeObstacles().out;
+      const rest = freeSpot(start.clone().lerp(at, 0.55).add(new THREE.Vector3(0, 0, 0.045)).setY(0), walls, new THREE.Vector3(0, 0, 0.015)); // the loose end lies on the mat on the maker's side
+      L.attached = (L.attached || []).filter((x) => x.h !== L.a);
+      applyPose(L.a, lyingPose(rest, at)); L.a.visible = true;
+      const gap = start.distanceTo(at), length = gap > 0.18 ? gap * 1.1 : 0.2;
+      if (!L.rope) {
+        const fromEnd = L.b ? housingEnd(L.b) : (() => { const p = start.clone().setY(WIRE_R), d = new THREE.Vector3(-1, 0, 0); return () => ({ p, d }); })();
+        newRope(L, { ends: [housingEnd(L.a), fromEnd], hosts: [host, fh || null], colours: [pinColour(pin)], length, seed: lessons.size + 1 });
+      }
+      layRope(L.rope);
     }
-    const rest = start.clone().lerp(at, 0.55).add(new THREE.Vector3(0, 0, 0.04)); // the loose end lies on the mat on the maker's side
-    applyPose(L.a, lyingPose(rest, at)); L.a.visible = true; L.dirty = true; updateLessons();
     const final = femaleOn(host, at, along, n), side = handSide(W.az + user.az);
-    macroTarget = 0; await shoot(handShot([at, rest, start], side), reduced ? 0 : 1.8, { stagger: 0.15 });
-    L.live = true; L.dirty = true;
-    try { await handCarry('plug', L.a, final, side); } finally { L.live = false; L.dirty = true; updateLessons(); }
+    if (instant) { applyPose(L.a, final); attach(L, L.a, host); layRope(L.rope); return; } // skipped: the wire is simply there, at rest
+    macroTarget = 0; await shoot(handShot([at, L.a.getWorldPosition(new THREE.Vector3()), start], side), reduced ? 0 : 1.8, { stagger: 0.15 });
+    await handCarry('plug', L.a, final, side);
+    attach(L, L.a, host);
     container.dispatchEvent(new CustomEvent('twin:seat', { detail: { part: 'jumper' } }));
   }
   function landing(o, at, action, host) { // where a carried library part ends: a jumper's tip in the pin, else its foot on the spot
@@ -1382,7 +1509,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const t = now(), dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
     for (const tw of tweens) { const s = clamp01((t - tw.t0) / tw.d); tw.fn(tw.e(s), s); if (s >= 1) { tweens.delete(tw); clearTimeout(tw.guard); tw.res(); } }
     const handBusy = hands ? hands.update() : false; if (handBusy) { stepCarry(); handFade(); }
-    const active = tweens.size > 0 || handBusy, springing = stepSprings(dt);
+    const ropeBusy = stepRopes(dt);
+    const active = tweens.size > 0 || handBusy || ropeBusy, springing = stepSprings(dt);
     if (ptOn && (active || move)) stopPT();
     if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
     const mi = macroTarget * 0.018; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
@@ -1430,6 +1558,6 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   return {
     ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, tour, setTheme, resize, dispose, available,
     get phase() { return phase; },
-    debug: { scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
+    debug: { ropes, ropeState: ROPE_STATE, scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
   };
 }
