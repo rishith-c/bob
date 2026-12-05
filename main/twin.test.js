@@ -226,6 +226,23 @@ test('an empty cached model is retried instead of returned as a successful twin'
   assert.ok(r.glb);
 }));
 
+test('a truncated cached GLB is replaced by a successful provider result', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const image = Buffer.from('truncated-cache-frame').toString('base64');
+  const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
+  const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, VALID_GLB.subarray(0, 12));
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    return Response.json({ artifacts: [{ base64: VALID_GLB.toString('base64'), finishReason: 'SUCCESS' }] });
+  };
+  const r = await twin.build({ image });
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(r.source, 'nvidia');
+  assert.deepStrictEqual(fs.readFileSync(cached), VALID_GLB);
+}));
+
 test('a provider response with invalid GLB bytes falls back to the sample', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
   global.fetch = async () => Response.json({ artifacts: [{ base64: Buffer.from('not a model').toString('base64'), finishReason: 'SUCCESS' }] });
   const r = await twin.build({ image: Buffer.from('invalid-glb-frame').toString('base64') });
