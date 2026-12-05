@@ -191,3 +191,12 @@ test('a huge local log: history reads only the newest part, fast, and still coun
   assert.equal(h.sda.firstTry, 1);
   assert.ok(h.old.tries < Math.ceil((assembly._internal.TAIL_BYTES * 1.5) / pad.length));
 });
+
+test('the log function and the app ask Databricks the same heads-up question (the SQL is in both; this keeps them equal)', () => {
+  const ts = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'log', 'index.ts'), 'utf8');
+  const m = ts.match(/const insightsSql = \(table: string\) => `([\s\S]*?)`;/);
+  assert.ok(m, 'insightsSql in supabase/functions/log/index.ts');
+  assert.equal(m[1].replaceAll('${table}', 'T'), assembly._internal.insightsSql('T'));
+  const cols = ts.match(/const COLUMNS: Record<string, string> = \{([\s\S]*?)\};/)[1];
+  assert.deepEqual(Object.fromEntries([...cols.matchAll(/(\w+): '(\w+)'/g)].map((x) => [x[1], x[2]])), assembly._internal.COLUMNS);
+});
