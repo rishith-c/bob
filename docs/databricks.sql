@@ -3,7 +3,10 @@
 -- ms_on_step, seen, ask), 'plan' (a settled plan: project, steps_total) or 'done' (a finished build: first_try).
 -- Genie space: add this table, and as instructions: "Each row is one thing that happened while a maker built a
 -- project with Bob. ok = false is a mistake Bob's camera caught. attempt 1 + ok = true is a step done right the first
--- time. Use step_say for the step's wording."
+-- time. Use step_say for the step's wording. eyes = 'simulated' or 'live-test' are not real builds: leave them out
+-- unless asked. Each session is one build by one maker (a random id, no names)."
+-- Good Genie questions: "Which step do people miss most?", "Are builders getting faster at the Pi wiring?",
+-- "What kind of mistake is most common?" (uses bob_mistake_fingerprints).
 
 -- 1. Steps makers get wrong most (where Bob should explain more)
 SELECT step_id, any_value(step_say) AS step, count_if(NOT ok) AS mistakes, count(*) AS checks,
@@ -65,3 +68,16 @@ SELECT step_id, ai_query('databricks-meta-llama-3-3-70b-instruct',
          array_join(collect_set(seen), ' | '), '. Write one short sentence that would have prevented most of them.')) AS better_wording
 FROM workspace.default.bob_assembly_events WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL
 GROUP BY step_id HAVING count(*) >= 2;
+
+-- 9. The track's question, answered with data: does each build need Bob less than the last? Per laptop, builds in
+--    order, the share of steps right on the first look and how many times Bob had to ask. The line should go up.
+SELECT machine, session, min(ts) AS started,
+       row_number() OVER (PARTITION BY machine ORDER BY min(ts)) AS build_no,
+       round(100 * count_if(ok AND attempt = 1) / nullif(count(DISTINCT step_id), 0), 0) AS first_try_pct,
+       count_if(NOT ok) AS times_bob_asked
+FROM workspace.default.bob_assembly_events
+WHERE kind = 'check' AND coalesce(eyes, '') NOT IN ('simulated', 'live-test')
+GROUP BY machine, session ORDER BY machine, started;
+
+-- 10. Housekeeping: remove the connection check's test rows (tools/databricks-check.cjs) before a demo, if you like.
+-- DELETE FROM workspace.default.bob_assembly_events WHERE project = 'bob-livetest';
