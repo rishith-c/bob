@@ -1235,6 +1235,7 @@ async function spot(box) {
     const r = await window.bob.spot({ image, box });
     const p = r?.part;
     if (!p || offBench(p) || !lastSeen || !stream || paused || request !== lookRevision || source !== stream || revision !== cameraRevision || inventory !== trackingRevision || phase !== currentPhase) return;
+    const known = lastSeen.some((s) => s.id === p.id);                       // already on the bench: not news, Bob stays quiet
     const lost = lastSeen.findIndex((s) => s.id === p.id && !s.measured);   // moved faster than the tracker
     if (lost >= 0) lastSeen = lastSeen.map((s, k) => (k === lost ? { ...s, ...p, key: s.key } : s));
     else {
@@ -1245,7 +1246,7 @@ async function spot(box) {
     }
     window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
     benchNotes.push(`(Bob's eyes: the maker added ${p.label || p.id} to the bench.)`);
-    if (r.say) {
+    if (r.say && !known) {
       caption(r.say);
       if (phase === 'build' && steps[i]) $('seen').textContent = steps[i].say;   // the step stays readable below
       if (!bobTalking && !thinking) speak(r.say);
