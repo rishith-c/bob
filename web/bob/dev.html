@@ -7,6 +7,7 @@
 <style>
   :root { --fg: #141414; --bg: #fff; --line: #e6e6e6; }
   body.dark { --fg: #f2f2f2; --bg: #141414; --line: #2a2a2a; }
+  body.wood { --fg: #f2f2f2; --bg: #2b1d14; --line: #3a2a1f; background: linear-gradient(rgba(20, 12, 6, 0.55), rgba(20, 12, 6, 0.55)), url(../scene/assets/oak_veneer_01_diffuse_2k.jpg) center / 900px; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: 1fr 300px; min-height: 100vh; }
   #stage { display: grid; place-items: end center; padding: 160px 40px 60px; }
@@ -58,6 +59,7 @@
   const q = new URLSearchParams(location.search);
   if (q.has('solo')) document.body.classList.add('solo');
   if (q.has('dark')) document.body.classList.add('dark');
+  if (q.has('wood')) document.body.classList.add('wood');
   if (q.get('state')) btns[states.indexOf(q.get('state'))]?.click();
   if (q.get('look')) { document.getElementById('follow').checked = false; const [x, y] = q.get('look').split(',').map(Number); setInterval(() => bob.lookAt(x, y), 200); bob.lookAt(x, y); }
   if (q.has('celebrate')) setTimeout(() => bob.celebrate(), +q.get('celebrate') || 300);

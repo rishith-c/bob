@@ -65,9 +65,6 @@ export function createBob(container, { size } = {}) {
   const bodyClip = el('clipPath', { id: `${id}-body`, clipPathUnits: 'userSpaceOnUse' }, defs);
   const bodyClipPath = el('path', { d: GEO.body }, bodyClip);
   el('path', { d: GEO.dome }, el('clipPath', { id: `${id}-dome` }, defs));
-  const grad = el('radialGradient', { id: `${id}-glint`, cx: 0.5, cy: 0.5, r: 0.5 }, defs);
-  el('stop', { offset: 0, 'stop-color': C.glint, 'stop-opacity': 0.85 }, grad);
-  el('stop', { offset: 1, 'stop-color': C.glint, 'stop-opacity': 0 }, grad);
 
   const rig = el('g', {}, svg);
   const ground = el('ellipse', { cx: BX, cy: BY + 8, rx: 230, ry: 15, fill: '#000', opacity: 0 }, rig);
@@ -81,13 +78,10 @@ export function createBob(container, { size } = {}) {
     return { g, rect, arc, base: e };
   });
   const shadowWrap = el('g', { 'clip-path': `url(#${id}-body)` }, rig);
-  const shadow = el('path', { d: GEO.dome, fill: C.shade, opacity: 0.16 }, shadowWrap);
+  const shadow = el('path', { d: GEO.dome, fill: C.shade, opacity: 0.13 }, shadowWrap);
   const hat = el('g', {}, rig);
-  const slots = el('g', { fill: 'none', stroke: C.slot, 'stroke-width': 30, 'stroke-linecap': 'round' }, hat);
-  for (const d of GEO.slots) el('path', { d }, slots);
+  // the dome outline carries the two slots as notches: true cut-outs, the background shows through
   el('path', { d: GEO.dome, fill: C.hat }, hat);
-  el('ellipse', { cx: 292, cy: 178, rx: 120, ry: 64, transform: 'rotate(-38 292 178)', fill: `url(#${id}-glint)`, opacity: 0.6 },
-    el('g', { 'clip-path': `url(#${id}-dome)` }, hat));
   el('path', { d: GEO.brim, fill: C.hat, 'clip-path': `url(#${id}-dome)` }, hat);
   container.appendChild(svg);
 
@@ -388,8 +382,8 @@ export function createBob(container, { size } = {}) {
     hat.setAttribute('transform', hatT);
     // the brim's shadow on the face follows the hat and fades as it lifts
     const gap = clamp((wy - S.hy.x) / 50, 0, 1);
-    shadow.setAttribute('transform', `${hatT} translate(0 ${n2(15 + gap * 10)})`);
-    shadow.setAttribute('opacity', n2(0.16 * (1 - gap)));
+    shadow.setAttribute('transform', `${hatT} translate(0 ${n2(12 + gap * 10)})`);
+    shadow.setAttribute('opacity', n2(0.13 * (1 - gap)));
 
     // contact shadow only while airborne
     const air = clamp(-hop / 30, 0, 1);
