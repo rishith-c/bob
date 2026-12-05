@@ -171,3 +171,13 @@ test('tools/databricks-check.cjs test builds are rows the log function accepts, 
   assert.ok(rows.filter((r) => r.kind === 'check').every((r) => r.eyes === 'live-test' && r.step_id.startsWith('lt-')));
   assert.ok(rows.every((r) => Object.keys(r).every((k) => k in assembly._internal.COLUMNS)));
 });
+
+test('BOB_OFFLINE wins over the opt-in and direct keys: the scripted demo sends nothing', async () => {
+  process.env.BOB_OFFLINE = '1';
+  try {
+    assembly.check({ step: STEP }, { seen: 'x', confident: true });
+    assert.equal(await assembly.flush(), 0);
+    await assembly.insights(50);
+    assert.equal(calls.length, 0);
+  } finally { delete process.env.BOB_OFFLINE; }
+});
