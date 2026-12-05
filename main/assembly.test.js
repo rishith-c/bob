@@ -181,3 +181,13 @@ test('BOB_OFFLINE wins over the opt-in and direct keys: the scripted demo sends 
     assert.equal(calls.length, 0);
   } finally { delete process.env.BOB_OFFLINE; }
 });
+
+test('a huge local log: history reads only the newest part, fast, and still counts the latest builds', () => {
+  const pad = JSON.stringify({ kind: 'check', step_id: 'old', ok: false, attempt: 1, session: 'o', seen: 'x'.repeat(200) }) + '\n';
+  fs.writeFileSync(assembly._internal.file, pad.repeat(Math.ceil((assembly._internal.TAIL_BYTES * 1.5) / pad.length)));
+  assembly.check({ step: STEP }, { seen: 'right', confident: true });
+  const t = Date.now(), h = assembly.history();
+  assert.ok(Date.now() - t < 500);
+  assert.equal(h.sda.firstTry, 1);
+  assert.ok(h.old.tries < Math.ceil((assembly._internal.TAIL_BYTES * 1.5) / pad.length));
+});
