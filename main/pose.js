@@ -12,6 +12,9 @@ const GRID = 180;                 // cells along the longer side of a part's sea
 const KNOWN_MM = {                // long side seen from above, connectors included
   'raspberry-pi-5': 88, 'raspberry-pi-4': 88, 'arduino-uno': 75, 'l298n': 43, 'hc-sr04': 45, 'pca9685': 62.5, 'breadboard': 82.6,
 };
+const KNOWN_SHORT_MM = {          // short side seen from above: a measured outline must have this shape to set the scale
+  'raspberry-pi-5': 56, 'raspberry-pi-4': 56, 'arduino-uno': 53.4, 'l298n': 43, 'hc-sr04': 20, 'pca9685': 25.4, 'breadboard': 54.6,
+};
 
 function median(values) {
   const a = values.slice().sort((p, q) => p - q);
@@ -188,8 +191,15 @@ function refine(bmp, seen = []) {
   if (out.some((p) => p.measured === false && p.lost >= 8 && p.lost % 8 === 0)) {
     try { recover(bmp, out); } catch { /* keep the last poses */ }
   }
-  const ref = out.find((p) => p.measured && KNOWN_MM[p.id]);
-  return ref ? { seen: out, scale: { mmPerFrameWidth: Math.round(KNOWN_MM[ref.id] / ref.w), from: ref.id } } : { seen: out };
+  // The scale comes only from parts whose measured outline has their real shape (within 25%): a hint that landed on
+  // a chip, a terminal block or a window-sized patch would otherwise size the whole twin 3-4x wrong, and the app keeps
+  // the first scale for the session. With several good parts, the median of what each implies.
+  const shaped = (p) => p.w > 0 && p.h > 0 && Math.abs((p.h / p.w) / (KNOWN_SHORT_MM[p.id] / KNOWN_MM[p.id]) - 1) < 0.25;
+  const refs = out.filter((p) => p.measured && KNOWN_MM[p.id] && shaped(p))
+    .map((p) => ({ id: p.id, mm: KNOWN_MM[p.id] / p.w })).sort((a, b) => a.mm - b.mm);
+  if (!refs.length) return { seen: out };
+  const ref = refs[(refs.length - 1) >> 1];
+  return { seen: out, scale: { mmPerFrameWidth: Math.round(ref.mm), from: ref.id } };
 }
 
 // Coarse picture of the bench shared by recover() and watcher(): one sample per cell, COARSE cells across.

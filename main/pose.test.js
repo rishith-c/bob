@@ -144,3 +144,12 @@ test('surface: the real mat is found as a rectangle, and a part or a hand on it 
   assert.ok(Math.abs(s.x0 - 0.1) < 0.01 && Math.abs(s.x1 - 0.8) < 0.01 && Math.abs(s.y0 - 0.1) < 0.02 && Math.abs(s.y1 - 0.8) < 0.02, JSON.stringify(s));
   assert.equal(require('./pose').surface({ data: Buffer.alloc(W * H * 4).map((_, k) => (k * 7919) % 251), width: W, height: H }), null);
 });
+
+test('scale comes only from a part whose outline has its real shape', () => {
+  // The Pi hint lands on a square patch (a chip shield, say): no scale rather than a wrong one for the whole session.
+  const square = scene({ cx: 700, cy: 350, long: 120, short: 118, deg: 0 });
+  assert.equal(refine(square, [{ id: 'raspberry-pi-4', x: 0.55, y: 0.5, angle: 0 }]).scale, undefined);
+  // A real Pi-shaped board still sets it.
+  const board = scene({ cx: 700, cy: 350, long: 170, short: 112, deg: 0 });
+  assert.ok(refine(board, [{ id: 'raspberry-pi-4', x: 0.55, y: 0.5, angle: 0 }]).scale?.mmPerFrameWidth > 0);
+});
