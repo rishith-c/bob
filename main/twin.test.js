@@ -132,6 +132,26 @@ test('unreadable cached model retries the provider and still falls back if it fa
   }
 }));
 
+test('unreadable cache metadata does not discard a readable cached model', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const image = Buffer.from('unreadable-metadata-frame').toString('base64');
+  const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
+  const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, 'cached model');
+  fs.writeFileSync(`${cached}.src`, 'nvidia');
+  const readFile = fs.readFileSync;
+  try {
+    fs.readFileSync = (file, ...args) => {
+      if (file === `${cached}.src`) throw new Error('metadata read failed');
+      return readFile(file, ...args);
+    };
+    global.fetch = () => { throw new Error('must not call the network'); };
+    const r = await twin.build({ image });
+    assert.strictEqual(r.simulated, false);
+    assert.strictEqual(r.glb, Buffer.from('cached model').toString('base64'));
+  } finally { fs.readFileSync = readFile; }
+}));
+
 test('timeout after 120 s falls back to simulated', (t) => withEnv({ HF_TOKEN: 'test-token' }, async () => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A fetch that never answers until aborted.

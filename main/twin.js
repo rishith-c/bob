@@ -115,8 +115,10 @@ async function build({ image } = {}) {
   const cached = path.join(CACHE_DIR, `${key}.glb`);
   try {
     if (fs.existsSync(cached)) {
-      const meta = fs.existsSync(`${cached}.src`) ? fs.readFileSync(`${cached}.src`, 'utf8') : 'cache';
-      return done({ glb: fs.readFileSync(cached).toString('base64'), source: `cache:${meta}`, simulated: false });
+      const glb = fs.readFileSync(cached).toString('base64');
+      let meta = 'cache';
+      try { if (fs.existsSync(`${cached}.src`)) meta = fs.readFileSync(`${cached}.src`, 'utf8'); } catch {}
+      return done({ glb, source: `cache:${meta}`, simulated: false });
     }
   } catch { /* Cache may disappear or become unreadable; try the providers instead. */ }
 
