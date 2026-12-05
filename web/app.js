@@ -464,6 +464,17 @@ async function showZoom(z) {
   cls(live, 'zoomed', false);
 }
 
+// Vision lane: a stalled model (Claude Code turns can take 45 s each) must never freeze Look and Next in front of the
+// maker. After the deadline Bob says he could not get a clear look and offers Continue anyway; a late answer is dropped.
+const LOOK_DEADLINE_MS = 25000;
+function lookWithDeadline(request) {
+  return new Promise((resolve, reject) => {
+    const timer = later(() => resolve({ seen: '', confident: false, simulated: true, timedOut: true,
+      ask: 'I could not get a clear look in time. Press Look to try again, or choose Continue anyway.' }), LOOK_DEADLINE_MS);
+    window.bob.look(request).then((r) => { cancel(timer); resolve(r); }, (err) => { cancel(timer); reject(err); });
+  });
+}
+
 async function lookAtWorkbench() {
   if (paused || thinking || lookBusy || !steps[i]) return;
   if (!checkingNext) stepOverride = null;
@@ -484,7 +495,7 @@ async function lookAtWorkbench() {
       $('seen').textContent = ask;
       return { seen: '', confident: false, ask };
     }
-    const r = await window.bob.look({ image, step });
+    const r = await lookWithDeadline({ image, step });
     if (paused || thinking) return;                 // pausing must stop late captions and speech
     if (steps[i] !== step || phase !== currentPhase || request !== lookRevision || revision !== cameraRevision) {
       $('seen').textContent = 'The step or camera changed. Press Look for a fresh observation.';
@@ -496,7 +507,7 @@ async function lookAtWorkbench() {
       detail: { ...r, stepId: step.id, source: image ? 'camera' : 'demo' },
     }));
     showZoom(r.zoom);                               // UI: the camera view zooms to where Claude checked
-    $('mode').textContent = r.simulated ? 'Demo mode: simulated vision'
+    if (!r.timedOut) $('mode').textContent = r.simulated ? 'Demo mode: simulated vision'
       : voiceSimulated ? 'Demo mode: simulated voice; vision ready' : 'Vision ready';
     return r;
   } catch {

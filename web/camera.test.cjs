@@ -262,6 +262,31 @@ test('uncertain automatic check holds the step and a second Next explicitly over
   assert.equal(app.elements.get('next').textContent, 'Next');
 });
 
+test('a stalled vision call times out: the step holds, Continue anyway works, and the late answer is dropped', async () => {
+  let deadline = null, answer;
+  const app = await page({
+    setTimeout: (fn, ms) => { if (ms === 25000) deadline = fn; return 0; },
+    look: () => new Promise((resolve) => { answer = resolve; }) });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 2');
+  const mode = app.elements.get('mode').textContent;
+  const checking = app.run('nextStep()');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(app.elements.get('next').textContent, 'Checking…');
+  assert.ok(deadline, 'the look has a deadline');
+  deadline();
+  await checking;
+  assert.equal(app.run('i'), 2);
+  assert.match(app.elements.get('seen').textContent, /clear look in time/);
+  assert.equal(app.elements.get('next').textContent, 'Continue anyway');
+  assert.equal(app.elements.get('mode').textContent, mode, 'a timeout is not reported as demo mode');
+  answer({ seen: 'Both holes face up.', confident: true, ask: '', simulated: false });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(app.run('i'), 2, 'a late answer never advances the step');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 3);
+});
+
 test('clear visual check advances only after maker Next, while skip bypasses the request', async () => {
   for (const skip of [false, true]) {
     let calls = 0;
