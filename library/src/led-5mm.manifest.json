@@ -1,0 +1,38 @@
+{
+ "id": "led-5mm",
+ "name": "5 mm red LED (through-hole, T-1 3/4)",
+ "aliases": [
+  "led",
+  "led-red"
+ ],
+ "category": "component",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  35.47,
+  5.98,
+  5.45
+ ],
+ "file": "parts/led-5mm.glb",
+ "bytes": 944368,
+ "tris": 76193,
+ "source_url": "build123d model library/src/build_led_5mm.py to the standard 5 mm LED outline (Kingbright L-53 / Cree C503 datasheets: 5.0 mm lens, 5.8 x 1.0 mm flange with the cathode flat, 8.6 mm tall, 0.5 mm square leads on 2.54 mm, anode lead the longer)",
+ "license": "original model, same license as this repo",
+ "frame_note": "GLB metres, Y up, origin bottom-centre; lying on its side as put down: lens axis along +X (dome at +X, legs toward -X), legs side by side in the XZ plane, resting on the flange rim and the anode tip",
+ "approx_note": "lead-frame shape inside the epoxy (anvil, cup, post, bond wire) is the typical layout, not one maker's drawing; bond wire drawn 44 um thick so it reads",
+ "anchors_note": "anode / cathode = top of each leg 0.3 mm from its tip (anode is the longer leg; cathode is on the flat side of the flange)",
+ "anchors": {
+  "anode": [
+   -0.017434,
+   0.000527,
+   -0.001095
+  ],
+  "cathode": [
+   -0.015842,
+   0.000683,
+   0.001445
+  ]
+ },
+ "thumb": "thumbs/led-5mm.png"
+}

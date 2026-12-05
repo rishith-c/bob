@@ -1,0 +1,207 @@
+{
+ "id": "arduino-nano",
+ "name": "Arduino Nano V3 (ATmega328P, CH340G clone, headers soldered pins-down)",
+ "aliases": [
+  "nano",
+  "arduino-nano-v3"
+ ],
+ "category": "microcontroller",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  44.78,
+  18.78,
+  17.78
+ ],
+ "file": "parts/arduino-nano.glb",
+ "bytes": 2590316,
+ "tris": 46866,
+ "source_url": "Original build123d model (library/src/arduino_nano_custom.py: 43.18 x 17.78 x 1.6 mm PCB with all 40 holes, two 1x15 pin strips, mini-USB B, reset switch, resonator, CH340G SOIC-16) to the Arduino Nano reference dimensions (1.7 x 0.7 in, rows 0.6 in apart) + KiCad 3D library https://gitlab.com/kicad/libraries/kicad-packages3D (TQFP-32 7x7, PinHeader_2x03 vertical, SOT-223, 0603/0805 R/C, LED, D_SMA, 4x0603 array); board maps library/src/arduino_nano_tex.py; built by library/src/build_arduino_nano.py",
+ "license": "KiCad 3D models CC-BY-SA 4.0 with the KiCad exception; generated parts, maps and scripts: repo license. No logos on the silkscreen. Trace routing is plausible, not the real Nano routing.",
+ "frame_note": "GLB metres, Y up, origin bottom-centre of the bbox (tips of the header pins); board top at y=0.01024 m; mini-USB B on the -X end; D13..VIN row along +Z, D12..TX1 row along -Z; ICSP header at +X",
+ "anchors_note": "one anchor per header pin by its silkscreen name, at the top of the 0.64 mm pin stub in its solder joint, 1.4 mm above the board top (ray-cast straight down: worst 0.000 mm to gold); the second GND and RST (D12 row) are GND_2 and RST_2; ICSP-MISO/5V/SCK/MOSI/RST/GND = tops of the 2x3 ICSP pins",
+ "anchors": {
+  "D13": [
+   -0.01698,
+   0.01164,
+   0.00762
+  ],
+  "3V3": [
+   -0.01444,
+   0.01164,
+   0.00762
+  ],
+  "REF": [
+   -0.0119,
+   0.01164,
+   0.00762
+  ],
+  "A0": [
+   -0.00936,
+   0.01164,
+   0.00762
+  ],
+  "A1": [
+   -0.00682,
+   0.01164,
+   0.00762
+  ],
+  "A2": [
+   -0.00428,
+   0.01164,
+   0.00762
+  ],
+  "A3": [
+   -0.00174,
+   0.01164,
+   0.00762
+  ],
+  "A4": [
+   0.0008,
+   0.01164,
+   0.00762
+  ],
+  "A5": [
+   0.00334,
+   0.01164,
+   0.00762
+  ],
+  "A6": [
+   0.00588,
+   0.01164,
+   0.00762
+  ],
+  "A7": [
+   0.00842,
+   0.01164,
+   0.00762
+  ],
+  "5V": [
+   0.01096,
+   0.01164,
+   0.00762
+  ],
+  "RST": [
+   0.0135,
+   0.01164,
+   0.00762
+  ],
+  "GND": [
+   0.01604,
+   0.01164,
+   0.00762
+  ],
+  "VIN": [
+   0.01858,
+   0.01164,
+   0.00762
+  ],
+  "D12": [
+   -0.01698,
+   0.01164,
+   -0.00762
+  ],
+  "D11": [
+   -0.01444,
+   0.01164,
+   -0.00762
+  ],
+  "D10": [
+   -0.0119,
+   0.01164,
+   -0.00762
+  ],
+  "D9": [
+   -0.00936,
+   0.01164,
+   -0.00762
+  ],
+  "D8": [
+   -0.00682,
+   0.01164,
+   -0.00762
+  ],
+  "D7": [
+   -0.00428,
+   0.01164,
+   -0.00762
+  ],
+  "D6": [
+   -0.00174,
+   0.01164,
+   -0.00762
+  ],
+  "D5": [
+   0.0008,
+   0.01164,
+   -0.00762
+  ],
+  "D4": [
+   0.00334,
+   0.01164,
+   -0.00762
+  ],
+  "D3": [
+   0.00588,
+   0.01164,
+   -0.00762
+  ],
+  "D2": [
+   0.00842,
+   0.01164,
+   -0.00762
+  ],
+  "GND_2": [
+   0.01096,
+   0.01164,
+   -0.00762
+  ],
+  "RST_2": [
+   0.0135,
+   0.01164,
+   -0.00762
+  ],
+  "RX0": [
+   0.01604,
+   0.01164,
+   -0.00762
+  ],
+  "TX1": [
+   0.01858,
+   0.01164,
+   -0.00762
+  ],
+  "ICSP-MISO": [
+   0.01731,
+   0.01878,
+   -0.00254
+  ],
+  "ICSP-5V": [
+   0.01985,
+   0.01878,
+   -0.00254
+  ],
+  "ICSP-SCK": [
+   0.01731,
+   0.01878,
+   0.0
+  ],
+  "ICSP-MOSI": [
+   0.01985,
+   0.01878,
+   0.0
+  ],
+  "ICSP-RST": [
+   0.01731,
+   0.01878,
+   0.00254
+  ],
+  "ICSP-GND": [
+   0.01985,
+   0.01878,
+   0.00254
+  ]
+ },
+ "thumb": "thumbs/arduino-nano.png"
+}

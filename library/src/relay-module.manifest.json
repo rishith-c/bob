@@ -1,0 +1,57 @@
+{
+ "id": "relay-module",
+ "name": "1-channel 5 V relay module (Songle SRD-05VDC-SL-C, opto-isolated, blue 50 x 26 mm board)",
+ "aliases": [
+  "relay",
+  "relay-1ch"
+ ],
+ "category": "driver",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  50.0,
+  20.3,
+  26.0
+ ],
+ "file": "parts/relay-module.glb",
+ "bytes": 1845480,
+ "tris": 24386,
+ "source_url": "Assembled by library/src/build_relay_module.py: original build123d geometry (library/src/relay_module_custom.py: PCB with 3 mm holes, Songle SRD relay shell 19 x 15.5 x 15.3 mm with vent nib and blades, KF301-style 5.0 mm 3-way screw terminal with rising-clamp cages and combi screws, PC817 DIP-4, solder fillets) placed by library/src/relay_module_layout.py + KiCad 3D library https://gitlab.com/kicad/libraries/kicad-packages3D (PinHeader_1x01_P2.54mm_Vertical x3, SOT-23, R_0805, LED_0805, D_SMA; cached tessellations) + original maps from library/src/relay_module_tex.py (4K board top: blue mask, copper under mask, HASL pads, silkscreen NO/COM/NC, VCC/GND/IN; relay pad print; PC817 marking). The step.parts 'relay_module_1ch' entry is only an envelope and was not used. Board layout is a representative generic module, not a traced copy of one maker's board.",
+ "license": "KiCad 3D models: CC-BY-SA 4.0 with the KiCad library exception; custom geometry, textures and build scripts: original, same license as this repo. Part names (SONGLE SRD-05VDC-SL-C, PC817) appear only as plain marking text; no logos or approval marks drawn.",
+ "frame_note": "GLB metres, Y up, origin bottom-centre of the bbox (pin tails under the board); board top at y=0.00390 m; screw terminal at the -X end with wire entries facing -X (NC at -Z, COM, NO at +Z); relay in the middle; 3-pin header at the +X end (VCC at -Z, GND, IN at +Z)",
+ "anchors_note": "VCC/GND/IN = top of each 0.64 mm square header pin, 8.54 mm above the board (check_anchors ray-cast down: 0.0 mm to gold); NO/COM/NC = centre of each wire-entry opening on the terminal face, 3.6 mm above the board, the wire goes in along +X (ray-cast along +X: 6.4 mm free depth into the clamp)",
+ "anchors": {
+  "VCC": [
+   0.0215,
+   0.01244,
+   -0.00254
+  ],
+  "GND": [
+   0.0215,
+   0.01244,
+   0.0
+  ],
+  "IN": [
+   0.0215,
+   0.01244,
+   0.00254
+  ],
+  "NC": [
+   -0.0243,
+   0.0075,
+   -0.005
+  ],
+  "COM": [
+   -0.0243,
+   0.0075,
+   0.0
+  ],
+  "NO": [
+   -0.0243,
+   0.0075,
+   0.005
+  ]
+ },
+ "thumb": "thumbs/relay-module.png"
+}

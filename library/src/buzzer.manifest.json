@@ -1,0 +1,38 @@
+{
+ "id": "buzzer",
+ "name": "12 mm active piezo buzzer (5 V)",
+ "aliases": [
+  "piezo-buzzer",
+  "active-buzzer"
+ ],
+ "category": "component",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  12.76,
+  15.23,
+  16.66
+ ],
+ "file": "parts/buzzer.glb",
+ "bytes": 190140,
+ "tris": 10200,
+ "source_url": "numpy lathe model library/src/build_buzzer.py to the TMB12A05 / generic 12095 active buzzer outline (12.0 x 9.5 mm can, 2 mm sound hole, 0.6 mm pins on 7.6 mm, + pin the longer)",
+ "license": "original model, same license as this repo",
+ "frame_note": "GLB metres, Y up, origin bottom-centre; set down pins first, so it leans: resting on the pin tips and the rim of its base, top (sound hole, sticker) facing up and toward -Z; pins along X, + at +X",
+ "approx_note": "the seal sticker is a plain ring with a + (real ones carry maker text)",
+ "anchors_note": "+ / - = pin tips (+ is the longer pin, under the + on the sticker); the pins lean, so a ray straight down from 1 mm above a tip meets the pin wall 0.4 mm above the tip",
+ "anchors": {
+  "+": [
+   0.004903,
+   0.00015,
+   -0.008196
+  ],
+  "-": [
+   -0.002772,
+   0.00015,
+   -0.007005
+  ]
+ },
+ "thumb": "thumbs/buzzer.png"
+}

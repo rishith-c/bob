@@ -1,0 +1,38 @@
+{
+ "id": "resistor",
+ "name": "220 ohm 1/4 W axial resistor (red red brown gold)",
+ "aliases": [
+  "resistor-220",
+  "resistor-axial"
+ ],
+ "category": "component",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  62.32,
+  2.3,
+  2.3
+ ],
+ "file": "parts/resistor.glb",
+ "bytes": 1415504,
+ "tris": 79104,
+ "source_url": "numpy lathe model library/src/build_resistor.py to the common 1/4 W carbon-film outline (Yageo CFR-25 / Stackpole CF14 datasheets: body 6.3 x 2.3 mm, 0.55 mm leads 28 mm each side); KiCad Resistor_THT R_Axial_DIN0207 is the same body with the leads bent for the board, so it was not used",
+ "license": "original model, same license as this repo",
+ "frame_note": "GLB metres, Y up, origin bottom-centre; lying on the mat as put down, body axis along X, first band (red) toward -X, gold tolerance band toward +X; the body touches the mat, the leads sit 0.9 mm above it",
+ "approx_note": "dog-bone profile and band positions are typical, band widths 0.6 mm; leads bowed 0.55 mm sideways",
+ "anchors_note": "1 / 2 = top of each lead 0.3 mm from its cut end (1 is the lead at the first-band end, -X; a resistor has no polarity)",
+ "anchors": {
+  "1": [
+   -0.03085,
+   0.001425,
+   0.000538
+  ],
+  "2": [
+   0.03085,
+   0.001425,
+   -0.000538
+  ]
+ },
+ "thumb": "thumbs/resistor.png"
+}
