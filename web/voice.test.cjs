@@ -8,21 +8,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const steps = require('../demo/steps.json');
 
-async function page({ transcript = 'next step', ask } = {}) {
+async function page({ transcript = 'next step', ask, mics = [] } = {}) {
   const elements = new Map();
   const element = () => ({
-    textContent: '', value: '', disabled: false, style: {}, dataset: {}, attributes: {}, listeners: {}, classList: { toggle() {} },
+    textContent: '', value: '', disabled: false, style: { setProperty() {} }, dataset: {}, attributes: {}, listeners: {}, classList: { toggle() {} },
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); },
     click() { if (this.disabled) return; for (const fn of this.listeners.click || []) fn({ stopImmediatePropagation() {} }); this.onclick?.(); },
     requestSubmit() { this.onsubmit?.({ preventDefault() {} }); },
   });
   const sim = { level: 0, clock: 1_000_000, timers: [], heard: [], asked: [] };
-  const track = { readyState: 'live', muted: false, stop() { this.readyState = 'ended'; }, getSettings: () => ({}) };
-  const mic = { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [] };
+  sim.opened = [];
+  const open = (constraints) => {
+    const want = constraints?.audio?.deviceId?.exact;
+    const dev = mics.find((m) => m.deviceId === want) || mics.find((m) => m.deviceId === 'default') || { deviceId: 'default', label: 'Mic' };
+    sim.current = dev; sim.opened.push(dev.label);
+    const track = { label: dev.label, readyState: 'live', muted: false, stop() { this.readyState = 'ended'; }, getSettings: () => ({ deviceId: dev.deviceId }) };
+    return { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [] };
+  };
   class AudioContext {
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(buf) { buf.fill(sim.level); } }; }
+    createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(buf) { buf.fill(sim.current?.dead ? 0 : sim.level); } }; }
     resume() { return Promise.resolve(); }
   }
   class MediaRecorder {
@@ -37,13 +43,14 @@ async function page({ transcript = 'next step', ask } = {}) {
     Date: { now: () => sim.clock },
     setTimeout: (fn, ms) => { sim.timers.push({ fn, at: sim.clock + (ms || 0) }); return sim.timers.length; },
     clearTimeout() {},
+    requestAnimationFrame: () => 0, cancelAnimationFrame() {},
     AudioContext, MediaRecorder, Blob, FileReader,
     document: {
       body: element(), documentElement: element(),
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
       createElement: () => element(),
     },
-    navigator: { mediaDevices: { enumerateDevices: async () => [], getUserMedia: async () => mic } },
+    navigator: { mediaDevices: { enumerateDevices: async () => mics.map((m) => ({ kind: 'audioinput', ...m })), getUserMedia: async (c) => open(c) } },
     localStorage: {},
     window: { addEventListener() {}, bob: {
       status: async () => ({ vision: false, voice: true }), steps: async () => steps,
@@ -172,4 +179,38 @@ test('before you start: the build waits for the maker to say ready, after hearin
   assert.equal(app.elements.get('step').textContent, 'Unplug the battery.');
   app.run("apply({ say: 'Next one.', phase: 'build', action: 'next_step' })");   // asked once per plan
   assert.equal(app.run('phase'), 'build');
+});
+
+const WINDOWS_WITH_CAMO = [
+  { deviceId: 'default', label: 'Default - Microphone (Camo)', dead: true },
+  { deviceId: 'communications', label: 'Communications - Microphone (Camo)', dead: true },
+  { deviceId: 'amd', label: 'Microphone Array (AMD Audio Device)' },
+  { deviceId: 'camo', label: 'Microphone (Camo)', dead: true },
+];
+
+test('mic: a virtual default (Camo) is skipped for the real built-in mic, and speech gets through', async () => {
+  const app = await page({ mics: WINDOWS_WITH_CAMO });
+  assert.deepEqual(app.sim.opened, ['Microphone Array (AMD Audio Device)']);
+  await app.sound(0.03, 1200);                                         // a normal speaking voice on a laptop mic
+  await app.sound(0.002, 1200);
+  assert.equal(app.sim.heard.length, 1);
+});
+
+test('mic: if the chosen mic sends only silence, Bob moves to the next one by himself', async () => {
+  const mics = [{ deviceId: 'brio', label: 'Logitech BRIO', dead: true }, { deviceId: 'amd', label: 'Microphone Array (AMD Audio Device)' }];
+  const app = await page({ mics });
+  assert.equal(app.sim.opened[0], 'Logitech BRIO');
+  await app.sound(0.002, 3500);                                        // a quiet room, but the Brio sends exact silence
+  assert.equal(app.sim.opened.at(-1), 'Microphone Array (AMD Audio Device)');
+  assert.match(app.elements.get('seen').textContent, /listening with Microphone Array/);
+  await app.sound(0.03, 1200);
+  await app.sound(0.002, 1200);
+  assert.equal(app.sim.heard.length, 1);
+});
+
+test('mic: quiet speech on a laptop mic (RMS 0.015) is still heard', async () => {
+  const app = await page();
+  await app.sound(0.015, 1500);
+  await app.sound(0.001, 1200);
+  assert.equal(app.sim.heard.length, 1);
 });

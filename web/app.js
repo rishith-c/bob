@@ -517,13 +517,42 @@ $('cam-start').onclick = toggleCamera;
 window.addEventListener('beforeunload', () => { stopCamera(); stopMic(); });
 
 // ---- Mic (voice lane hook): shows the real mic state. Recording for bob.listen goes here. -------------------
-let micStream = null, micState = 'off';
-async function startMic() {
+let micStream = null, micState = 'off', micLabel = '';
+// The system default isn't always a real mic: a virtual one (Camo, a phone-as-webcam app) can be the default and send
+// pure silence. So Bob picks a real mic himself: a webcam's mic first, then the computer's own, then anything that
+// isn't virtual. If the one he picked still sends silence, vadTick() moves on to the next (see micSilent).
+const VIRTUAL_MIC = /camo|virtual|vb-audio|cable (output|input)|voicemeeter|stereo mix|obs|blackhole|loopback|soundflower|steam streaming|iriun|droidcam|epoccam/i;
+const micRank = (label) => (VIRTUAL_MIC.test(label) ? 9 : /brio|webcam|logitech|c9\d\d|camera/i.test(label) ? 0
+  : /microphone array|built-?in|macbook|internal|realtek|amd audio|intel/i.test(label) ? 1 : 2);
+let micSkip = new Set();
+async function micCandidates() {
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+    // "default" and "communications" are aliases of a real device on Windows; keep each device once, by its own id.
+    const real = inputs.filter((d) => d.deviceId && !/^(default|communications)$/.test(d.deviceId));
+    return real.filter((d) => !micSkip.has(d.deviceId)).sort((a, b) => micRank(a.label) - micRank(b.label));
+  } catch { return []; }
+}
+async function startMic() {
+  const voice = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  try {
+    const best = (await micCandidates())[0];
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: best ? { ...voice, deviceId: { exact: best.deviceId } } : voice, video: false });
+    } catch (e) {
+      if (!best || e.name === 'NotAllowedError') throw e;
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: voice, video: false });   // that one is gone: the default
+    }
     micState = 'on';
-    micStream.getAudioTracks()[0].onended = () => { stopMic(); render(); };
+    const track = micStream.getAudioTracks()[0];
+    micLabel = track?.label || best?.label || '';
+    track.onended = () => { stopMic(); render(); };
     hearLevels(micStream);
+    if (!best) {                                       // labels show only after the first permission: pick again now
+      const again = (await micCandidates())[0];
+      const now = track.getSettings?.().deviceId;
+      if (again && now !== again.deviceId && VIRTUAL_MIC.test(micLabel)) { stopMic(); return startMic(); }
+    }
   } catch (e) {
     micStream = null;
     micState = e.name === 'NotAllowedError' ? 'denied' : e.name === 'NotFoundError' ? 'none' : 'off';
@@ -550,6 +579,18 @@ function hearLevels(ms) {
   };
   audioCtx.resume?.();
   hearLoop = requestAnimationFrame(tick);
+}
+// Called by vadTick() when the mic has sent nothing but silence for a while: try the next mic.
+async function micSilent() {
+  const dead = micStream?.getAudioTracks()[0]?.getSettings?.().deviceId;
+  if (!dead) return;
+  micSkip.add(dead);
+  const next = (await micCandidates())[0];
+  if (!next) { micSkip = new Set(); $('seen').textContent = `Bob can't hear anything from ${micLabel || 'the mic'}. Check it isn't muted.`; return; }
+  stopMic();
+  await startMic();
+  render();
+  if (micStream) $('seen').textContent = `Bob is listening with ${micLabel.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '')} now. Just talk.`;
 }
 function stopMic() {
   if (hearLoop) cancelAnimationFrame(hearLoop);
@@ -659,6 +700,11 @@ function vadTick() {
     } catch { return; }
   }
   const now = Date.now(), level = vadLevel();
+  // A real mic always has a little hiss; exact silence for 3 s means a dead or virtual one (Camo): try the next mic.
+  if (level < 1e-6) {
+    vad.deadMs = (vad.deadMs || 0) + VAD.tick;
+    if (vad.deadMs >= 3000 && !vad.switching) { vad.switching = true; micSilent(); }
+  } else vad.deadMs = 0;
   const busy = paused || thinking || hearing || playing || bobTalking;
   if (busy) vad.quietUntil = now + VAD.echoMs;         // and a moment after, for the room's echo of Bob's voice
   const own = recorder && recorder.handsFree;
@@ -673,7 +719,6 @@ function vadTick() {
     startTalking({ handsFree: true });
     return;
   }
-  window.bobMascot?.listenLevel?.(Math.min(1, level * 10));   // Bob reacts while you talk
   if (!own) return;                                    // push-to-talk is running: it ends on key up
   if (level >= threshold * 0.7) {
     vad.loudMs += VAD.tick;
