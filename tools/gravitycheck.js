@@ -7,7 +7,8 @@
 //   parts  - nothing goes into the mat (more than 0.5 mm) and nothing floats: a part's lowest point is on the mat or on
 //            another part under it (a part held by a 3D hand is skipped). Parts don't pass through each other.
 //   wires  - no point under the mat. Away from its ends (the first and last ~20 mm stay stiff out of a housing or a
-//            crimp), a wire can't rise above the higher of its two ends: a flexible wire hangs, it doesn't arch.
+//            crimp, which can stand up out of a housing plugged straight down), a wire can't rise more than that
+//            above the higher of its two ends: a flexible wire hangs, it doesn't arch. Jumper housings count as parts.
 //            It lies on the mat, or on a part, wherever it is below 3 mm (resting, not hovering a hair above).
 const MM = 0.001;
 
@@ -20,15 +21,19 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
   const box = (o) => new Box3().setFromObject(o, true);
 
   // ---- parts
-  const shown = [...parts.values()].filter((o) => o.visible && o.parent === scene).map((o) => [o, box(o)]).filter(([, b]) => !b.isEmpty());
+  // the parts, plus the loose extras that wear a part's model (the second housing of each jumper)
+  const extras = scene.children.filter((o) => o.isGroup && o.userData.hd && ![...parts.values()].includes(o));
+  extras.forEach((o, k) => { if (!o.name) o.userData.checkName = `jumper housing #${k}`; });
+  const shown = [...parts.values(), ...extras].filter((o) => o.visible && o.parent === scene).map((o) => [o, box(o)]).filter(([, b]) => !b.isEmpty());
+  const nameOf = (o) => o.name || o.userData.checkName || 'part';
   const overlapXZ = (a, b) => a.max.x > b.min.x && a.min.x < b.max.x && a.max.z > b.min.z && a.min.z < b.max.z;
   for (const [o, b] of shown) {
     const low = b.min.y;
-    if (low < -tol) { problems.push(`part ${o.name}: ${(-low / MM).toFixed(1)} mm into the mat`); continue; }
+    if (low < -tol) { problems.push(`part ${nameOf(o)}: ${(-low / MM).toFixed(1)} mm into the mat`); continue; }
     if (low <= tol) continue;
     // on top of another part, or plugged into it (a housing on header pins sits inside the board's box)
     const resting = shown.some(([p, c]) => p !== o && overlapXZ(b, c) && low > c.min.y - tol && low < c.max.y + 2 * MM);
-    if (!resting) problems.push(`part ${o.name}: floats ${(low / MM).toFixed(1)} mm above the mat with nothing under it`);
+    if (!resting) problems.push(`part ${nameOf(o)}: floats ${(low / MM).toFixed(1)} mm above the mat with nothing under it`);
   }
   for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
     const a = shown[i][1].clone().expandByScalar(-tol), c = shown[j][1].clone().expandByScalar(-tol);
@@ -36,7 +41,7 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
     const vol = ['x', 'y', 'z'].map((k) => Math.min(a.max[k], c.max[k]) - Math.max(a.min[k], c.min[k]));
     // mounted parts sit on each other by design (a board on standoffs); flag only real interpenetration, both on the bench
     if (shown[i][0].userData.state !== 'mounted' && shown[j][0].userData.state !== 'mounted' && Math.min(...vol) > 2 * MM)
-      problems.push(`parts ${shown[i][0].name} and ${shown[j][0].name} pass through each other (${vol.map((v) => (v / MM).toFixed(0)).join(' x ')} mm)`);
+      problems.push(`parts ${nameOf(shown[i][0])} and ${nameOf(shown[j][0])} pass through each other (${vol.map((v) => (v / MM).toFixed(0)).join(' x ')} mm)`);
   }
 
   // ---- wires: every visible tube (jumpers, leads)
@@ -57,14 +62,14 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
     pts.forEach((p, k) => {
       if (p.y - r < -tol) under = Math.max(under, -(p.y - r));
       if (k < stiff || k > n - stiff) return;
-      if (p.y > top + 2 * MM) arch = Math.max(arch, p.y - top);
+      if (p.y > top + stiffMm * MM) arch = Math.max(arch, p.y - top);   // the stiff crimp can stand up out of a housing, no higher
       const gapBelow = p.y - r - surfaceUnder(p);
       if (gapBelow > tol && gapBelow < hoverMm * MM) hover++;
     });
     if (under) problems.push(`${name}: ${(under / MM).toFixed(1)} mm under the mat`);
-    if (arch) problems.push(`${name}: arches ${(arch / MM).toFixed(0)} mm above its higher end (a loose wire hangs, it can't stand up)`);
+    if (arch) problems.push(`${name}: arches ${(arch / MM).toFixed(0)} mm above its higher end (past its stiff ${stiffMm} mm a wire hangs, it can't stand up)`);
     if (hover > n * 0.15) problems.push(`${name}: hovers just above the surface along ${Math.round((100 * hover) / n)}% of it (should rest on it)`);
     wires.push({ name, lowMm: +(Math.min(...pts.map((p) => p.y)) / MM).toFixed(1), highMm: +(Math.max(...pts.map((p) => p.y)) / MM).toFixed(1) });
   });
-  return { ok: !problems.length, problems, parts: shown.map(([o]) => o.name), wires };
+  return { ok: !problems.length, problems, parts: shown.map(([o]) => nameOf(o)), wires };
 }

@@ -297,7 +297,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
         const p4 = p5.clone().addScaledVector(d5, 0.005), p3 = p5.clone().addScaledVector(d5, 0.012).addScaledVector(h, -0.007);
         const span = p2.distanceTo(p3), m1 = p2.clone().lerp(p3, 0.38), m2 = p2.clone().lerp(p3, 0.72);
         m1.y = Math.max(surface(m1.x, m1.z) + 0.00085, m1.y - span * 0.22); m2.y = Math.max(surface(m2.x, m2.z) + 0.00085, m2.y - span * 0.4); // stiff near the crimp, sagging toward the free end
-        setTube(redWire, curve([p0, p1, p2, m1, m2, p3, p4, p5]), 0.00078);
+        const lay = curve([p0, p1, p2, m1, m2, p3, p4, p5]).getSpacedPoints(64).map((p) => { p.y = Math.max(p.y, surface(p.x, p.z) + 0.0008); return p; }); // the spline undershoots after the drop: lie on the mat, never in it
+        setTube(redWire, curve(lay), 0.00078);
       }
     }
   }
@@ -642,7 +643,12 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   function anchorOf(o, pin) { const a = o?.userData.inner.userData.anchors; const f = a && (a.get(pinKey(pin)) || a.get(pinKey('D' + pin)) || a.get(pinKey('GPIO' + pin)) || a.get(pinKey('PIN' + pin))); return f ? f() : null; }
   function syncExtras() { // the second housing of each jumper wears the same model as the first
     const pairs = [[parts.get('redjumper'), redB], ...jumperA.map((a, i) => [parts.get(`jumper:${i}`), a])];
-    for (const [src, dst] of pairs) { if (!src.userData.hd || dst.userData.hd) continue; dst.remove(dst.children[0]); const c = src.userData.inner.clone(true); c.visible = true; dst.add(c); dst.userData.hd = true; }
+    for (const [src, dst] of pairs) {
+      if (!src.userData.hd || dst.userData.hd) continue; dst.remove(dst.children[0]); const c = src.userData.inner.clone(true); c.visible = true; dst.add(c); dst.userData.hd = true;
+      // the HD model has its own size: rest it on the mat again (its kitPose came from the placeholder, 8 mm into the mat)
+      dst.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(dst, true);
+      if (!b.isEmpty() && dst.parent === scene) { dst.position.y += surface(dst.position.x, dst.position.z) + 0.00005 - b.min.y; dst.updateMatrixWorld(true); dst.userData.kitPose = { p: dst.position.clone(), q: dst.quaternion.clone() }; }
+    }
   }
   function compileFor(root) { // compile into the composer's target (linear, no tone map), as the real frame renders
     const rt = renderer.getRenderTarget(); renderer.setRenderTarget(finish.composer.readBuffer);
