@@ -77,7 +77,7 @@ async function viaHF(image, token, signal, opts = {}) {
   const cfg = await config.json();
   if (!Array.isArray(cfg?.dependencies)) throw new Error('hf config has no dependencies');
   const fn = (name) => {
-    const i = cfg.dependencies.findIndex((d) => d.api_name === name);
+    const i = cfg.dependencies.findIndex((d) => d?.api_name === name);
     if (i < 0) throw new Error(`hf space has no ${name} endpoint`);
     return cfg.dependencies[i].id ?? i;
   };

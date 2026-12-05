@@ -238,7 +238,7 @@ test('a failed NVIDIA conversion falls through to Hugging Face', () => withEnv({
   global.fetch = async url => {
     url = String(url);
     if (url.includes('ai.api.nvidia.com')) return new Response('unavailable', { status: 503 });
-    if (url.endsWith('/config')) return Response.json({ dependencies: [
+    if (url.endsWith('/config')) return Response.json({ dependencies: [null,
       { api_name: 'preprocess_image', id: 0 }, { api_name: 'generate_and_extract_glb', id: 1 },
     ] });
     if (url.endsWith('/upload')) return Response.json(['/tmp/frame.jpg']);
