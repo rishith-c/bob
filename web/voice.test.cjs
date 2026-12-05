@@ -246,3 +246,45 @@ test('push-to-talk while Bob is thinking: the words stay in the box instead of v
   assert.equal(app.elements.get('ask-send').disabled, false);
   assert.match(app.elements.get('seen').textContent, /still thinking/);
 });
+
+// Layout advice before step 1: positions are the tracker's (x, y of the frame; w, h as fractions of its width).
+const PI = (x, y) => ({ id: 'raspberry-pi-4', label: 'Raspberry Pi', x, y, angle: 0, w: 0.085, h: 0.056, measured: true });
+const PCA = (x, y) => ({ id: 'pca9685', label: 'servo driver', x, y, angle: 90, w: 0.062, h: 0.025, measured: true });
+const SERVO = (x, y) => ({ id: 'mg996r', label: 'servo', x, y, angle: 0, w: 0.054, h: 0.02, measured: true });
+const WIRING = [{ id: 'sda', say: 'Jumper SDA.', scene: { part: 'jumper-ff', from: 'raspberry-pi-4:3', target: 'pca9685:SDA' } },
+  { id: 'ch0', say: 'Plug the servo onto channel 0.', scene: { part: 'mg996r', target: 'pca9685:ch0-PWM', from: 'mg996r:signal' } }];
+async function laidOut(seen) {
+  const app = await page();
+  app.run(`plan = { title: 'Pan head', parts: ['raspberry-pi-4', 'pca9685', 'mg996r'], steps: ${JSON.stringify(WIRING)} }; steps = plan.steps; setPhase('inventory');`);
+  app.run(`apply({ inventory: { seen: ${JSON.stringify(seen)}, missing: [], scale: { mmPerFrameWidth: 1000 } }, phase: 'inventory', say: '' })`);
+  return app;
+}
+
+test('layout: parts laid out well for the wiring get no advice', async () => {
+  const app = await laidOut([PI(0.35, 0.5), PCA(0.5, 0.5), SERVO(0.62, 0.5)]);
+  assert.equal(app.run('layoutAdvice().tips.length'), 0);
+});
+
+test('layout: two parts on top of each other, and a part too far for its jumpers, are pointed out; keeping them is offered', async () => {
+  const app = await laidOut([PI(0.08, 0.5), PCA(0.6, 0.5), SERVO(0.62, 0.5)]);
+  const { tips, note } = app.run('layoutAdvice()');
+  assert.match(tips[0], /servo driver is partly on top of your servo/);
+  assert.match(tips[1], /Raspberry Pi is about 4\d centimeters from your servo driver/);
+  assert.match(tips[tips.length - 1], /keep them where they are/);
+  assert.match(note, /Layout: .*\(or keep it as is\)/);
+  app.run("apply({ say: 'First, jumper SDA.', phase: 'build', action: 'show_step' })");     // Before you start says it
+  assert.match(app.elements.get('seen').textContent, /Layout: servo driver and servo too close/);
+});
+
+test('layout: servo leads are 30 cm, so a servo can sit farther from the driver than a jumper reaches', async () => {
+  const app = await laidOut([PI(0.4, 0.5), PCA(0.55, 0.5), SERVO(0.78, 0.5)]);   // servo ~20 cm from the driver
+  assert.equal(app.run('layoutAdvice().tips.length'), 0);
+});
+
+test('layout: a part at the edge of the camera view, and no scale yet: no distances guessed', async () => {
+  const app = await page();
+  app.run(`steps = ${JSON.stringify(WIRING)}; apply({ inventory: { seen: ${JSON.stringify([PI(0.03, 0.5), PCA(0.9, 0.5)])}, missing: [] }, phase: 'inventory', say: '' })`);
+  const { tips } = app.run('layoutAdvice()');
+  assert.equal(tips.length, 2);
+  assert.match(tips[0], /Raspberry Pi is at the edge of what I can see/);
+});

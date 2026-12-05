@@ -197,19 +197,78 @@ function holdForBefore(r) {
   render();
   if (again) { caption('Say ready when you have everything.'); voice('Say ready when you have everything.'); return true; }
   const { missing, tools, safety } = beforeList();
+  const layout = layoutAdvice();
   const spoken = ['Before we start.'];
   if (missing.length) spoken.push(`You're still missing ${listOut(missing)}.`);
+  spoken.push(...layout.tips);
   if (tools.length) spoken.push(`You'll need ${listOut(tools)}.`);
   spoken.push(...safety, 'Check these yourself, then say ready.');
   caption('Before we start: check these, then say ready.');
   $('seen').textContent = [
     missing.length && 'Missing: ' + missing.join(', '),
+    layout.note,
     tools.length && 'Tools: ' + tools.join(', '),
     safety.length && 'Safety: ' + safety.join(' '),
   ].filter(Boolean).join('  ·  ');
   setBobState('unsure');                                // a question for the maker, not a statement
   voice(spoken.join(' '));
   return true;
+}
+// Layout advice (varun/claude): before step 1, Bob looks at where the parts really lie (the tracker's positions, in
+// millimetres when the inventory found the scale) and suggests a move only where it helps the wiring: two parts
+// touching or on top of each other, parts the wires have to join that sit too far apart for the leads, or a part at
+// the edge of the camera's view. It's always the maker's call: "or keep them where they are".
+const LEAD_MM = [[/mg996r|sg90|servo/, 260], [/./, 160]];   // servo leads are 300 mm, Dupont jumpers 200 mm, less slack
+const partName = (s) => (s.label || String(s.id).replace(/-/g, ' ')).replace(/^(the |a |an )/i, '');
+function layoutAdvice(list = steps) {
+  const seen = (lastSeen || []).filter((s) => s && s.id && Number.isFinite(s.x) && Number.isFinite(s.y));
+  if (!seen.length) return { tips: [], note: '' };
+  const v = $('camera'), aspect = v?.videoWidth && v?.videoHeight ? v.videoHeight / v.videoWidth : 9 / 16;
+  const mmW = Number(trackScale?.mmPerFrameWidth) > 0 ? Number(trackScale.mmPerFrameWidth) : null;
+  const unit = mmW || 1000;                                   // no scale: shapes still compare, distances aren't spoken
+  const at = (s) => ({ x: s.x * unit, y: s.y * unit * aspect });
+  const half = (s, ux, uy) => {                              // how far the part reaches from its centre along (ux, uy)
+    const a = ((Number(s.w) > 0 ? s.w : 0.05) * unit) / 2, b = ((Number(s.h) > 0 ? s.h : 0.03) * unit) / 2;
+    const th = ((Number(s.angle) || 0) * Math.PI) / 180;    // long axis: degrees clockwise from frame-up
+    return Math.abs(ux * Math.sin(th) - uy * Math.cos(th)) * a + Math.abs(ux * Math.cos(th) + uy * Math.sin(th)) * b;
+  };
+  const gap = (p, q) => {
+    const A = at(p), B = at(q), dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1e-6;
+    return d - half(p, dx / d, dy / d) - half(q, dx / d, dy / d);
+  };
+  const tips = [], notes = [];
+  // 1. touching or stacked: no room for fingers or a jumper's housing between them
+  for (let a = 0; a < seen.length && tips.length < 2; a++) for (let b = a + 1; b < seen.length && tips.length < 2; b++) {
+    const g = gap(seen[a], seen[b]);
+    if (g > 8 * (unit / 1000)) continue;
+    const [p, q] = [partName(seen[a]), partName(seen[b])];
+    tips.push(g < -10 * (unit / 1000)
+      ? `Your ${p} is partly on top of your ${q}. Set them side by side, a couple of centimeters apart.`
+      : `Your ${p} and ${q} are touching. Slide them a little apart so your fingers fit between them.`);
+    notes.push(`${p} and ${q} too close`);
+  }
+  // 2. parts a wire joins (scene.from / scene.target), too far apart for the lead
+  if (mmW) {
+    const pairs = new Map();
+    for (const st of list || []) {
+      const from = String(st?.scene?.from || '').split(':')[0], to = String(st?.scene?.target || '').split(':')[0];
+      if (from && to && from !== to) pairs.set([from, to].sort().join('|'), [from, to]);
+    }
+    for (const [from, to] of pairs.values()) {
+      if (tips.length >= 2) break;
+      const p = seen.find((s) => s.id === from), q = seen.find((s) => s.id === to);
+      if (!p || !q) continue;
+      const reach = Math.max(...[from, to].map((id) => LEAD_MM.find(([re]) => re.test(id))[1])), g = gap(p, q);
+      if (g <= reach) continue;
+      tips.push(`Your ${partName(p)} is about ${Math.round(g / 10)} centimeters from your ${partName(q)}. Move them closer so the wires reach without pulling.`);
+      notes.push(`${partName(p)} far from ${partName(q)}`);
+    }
+  }
+  // 3. at the edge of the camera's view: Bob can lose it when hands come in
+  const edge = seen.find((s) => s.x < 0.05 || s.x > 0.95 || s.y < 0.05 || s.y > 0.95);
+  if (edge && tips.length < 2) { tips.push(`Your ${partName(edge)} is at the edge of what I can see. Move it in a little so I can keep an eye on it.`); notes.push(`${partName(edge)} at the edge`); }
+  if (tips.length) tips.push('Or keep them where they are, if that works better for you.');
+  return { tips, note: notes.length ? 'Layout: ' + notes.join(', ') + ' (or keep it as is)' : '' };
 }
 function confirmBefore() {
   if (!heldStart) return;
