@@ -107,6 +107,11 @@ test('HF rejects a model URL on another origin without sending the token there',
   assert.ok(urls.every(url => !url.includes('other.example')));
 }));
 
+test('HF configuration errors report their HTTP status', () => withEnv({}, async () => {
+  global.fetch = async () => new Response('service unavailable', { status: 503 });
+  await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /hf config 503/);
+}));
+
 test('HF rejects an empty model download', () => withEnv({}, async () => {
   let queueReads = 0;
   global.fetch = async url => {
