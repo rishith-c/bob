@@ -142,7 +142,7 @@ function stopSpeaking() {
 // ---- Camera lane (Aarav). Frames stay local until Bob is asked to look -------------------------------------
 let cameraBusy = false, cameraRevision = 0, lookBusy = false, lookRevision = 0, voiceSimulated = true;
 let cameraIssue = null, cameraCount = null;          // UI: why the camera is off, and how many exist
-let sampleBench = false, expandedBench = false, checkingNext = false, stepOverride = null;
+let sampleBench = false, sampleBuild = false, expandedBench = false, checkingNext = false, stepOverride = null;
 const cameraNotice = 'Keep the whole part in view. Bob sends a snapshot when you ask to check your bench.';
 $('camera').style.objectFit = 'contain';             // preview the whole frame that vision receives
 $('live').title = cameraNotice;
@@ -154,6 +154,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(fitWorkbenchPreview
 window.addEventListener('resize', fitWorkbenchPreview);
 function renderCameraPreview() {
   fitWorkbenchPreview();
+  $('vision-demo-start').disabled = !demoSteps.length || paused || thinking || lookBusy;
   const interrupted = stream?.getVideoTracks().some(t => t.muted);
   const source = stream ? 'live' : sampleBench ? 'sample' : 'off';
   data($('live'), 'visionSource', source);
@@ -181,6 +182,20 @@ function showSampleBench() {
   $('camera-status').textContent = 'Sample workbench. Your camera is off.';
   render();
 }
+function startSampleBuild() {
+  if (!demoSteps.length || paused || thinking || lookBusy) return;
+  stopSpeaking();
+  sampleBuild = true;
+  steps = demoSteps;
+  i = 0;
+  plan = { title: 'Sample robot chassis', parts: [...new Set(DEMO_SEEN.map(p => p.id))], steps };
+  expandedBench = true;
+  setPhase('layout');
+  showSampleBench();
+  $('mode').textContent = 'Demo mode: sample build';
+  say('Explore this sample bench. Check the parts, then build one step at a time.');
+}
+$('vision-demo-start').onclick = startSampleBuild;
 $('vision-demo').onclick = showSampleBench;
 $('vision-live').onclick = () => { if (!stream) return toggleCamera(); };
 $('vision-expand').onclick = () => { expandedBench = !expandedBench; renderCameraPreview(); };
@@ -593,6 +608,7 @@ function sampleFrame() {
 function setPhase(p) {
   if (p === phase) return;
   phase = p;
+  if (p === 'plan') sampleBuild = false;
   data(document.body, 'phase', p);
   window.bobTwin?.setPhase(p);
   if (p === 'done') window.bobMascot?.celebrate?.();
@@ -616,6 +632,7 @@ function scripted({ text, image }) {
 }
 
 async function brain(req) {
+  if (sampleBuild) return scripted(req);             // an explicit demo never waits for a model login
   if (window.bob.ask) {
     try { const r = await window.bob.ask(req); if (r && typeof r.say === 'string') return r; } catch { /* fall back to the script */ }
   }
@@ -726,7 +743,7 @@ async function nextStep({ skip = false } = {}) {
 function advanceStep(local = false) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
-  if (!local && window.bob.ask) return talk('Done with this step.');   // the brain shortens the next hint
+  if (!sampleBuild && !local && window.bob.ask) return talk('Done with this step.');   // the brain shortens the next hint
   if (i < steps.length - 1) { i++; return showStep(); }
   setPhase('done');
   say('That is the whole chassis. Check every screw yourself before you connect the battery.');

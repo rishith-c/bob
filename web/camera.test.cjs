@@ -44,6 +44,7 @@ async function page(options = {}) {
       status: async () => ({ vision: false, voice: false }), steps: async () => steps,
       speak: options.speak || (async () => ({ audio: null, simulated: true })),
       look: options.look || (async () => ({ seen: 'Demo mode: sample bracket.', ask: 'Can you show the holes?', simulated: true })),
+      ask: options.ask,
     } },
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
@@ -320,4 +321,21 @@ test('a fresh manual Look clears an old override so the next step is checked aga
   await app.run('nextStep()');
   assert.equal(app.run('i'), 2);
   assert.equal(calls, 3);
+});
+
+test('explicit sample build follows the full flow without invoking the model or camera', async () => {
+  let calls = 0;
+  const app = await page({ ask: async () => { calls++; throw Error('must stay local'); },
+    devices: { getUserMedia: async () => { throw Error('must not request camera'); } } });
+  app.elements.get('vision-demo-start').click();
+  assert.equal(app.run('phase'), 'layout');
+  assert.equal(app.run('stream'), null);
+  assert.equal(app.elements.get('live').dataset.visionSource, 'sample');
+  await app.run('brain({image:"sample"}).then(r=>apply(r,true))');
+  assert.equal(app.run('phase'), 'inventory');
+  await app.run('talk("Start building")');
+  assert.equal(app.run('phase'), 'build');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 1);
+  assert.equal(calls, 0);
 });
