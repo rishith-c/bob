@@ -17,8 +17,12 @@
   "build": {
     "appId": "com.bob.workbench",
     "productName": "Bob",
-    "files": ["main/**", "web/**", "demo/**", "package.json"],
+    "files": ["main/**", "web/**", "demo/**", "build/icon.*", "package.json"],
+    "win": {
+      "icon": "build/icon.ico"
+    },
     "mac": {
+      "icon": "build/icon.icns",
       "category": "public.app-category.productivity",
       "identity": null,
       "extendInfo": {

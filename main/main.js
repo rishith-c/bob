@@ -1,6 +1,6 @@
 // Electron main process: runs on macOS (the app we ship) and Windows (where we develop).
 // API keys live here only, read from .env. The page in web/ never sees them.
-const { app, BrowserWindow, ipcMain, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, session, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -16,19 +16,26 @@ console.log(`bob: vision ${status.vision ? 'live' : 'simulated'}, voice ${status
 const vision = require('./vision');
 const voice = require('./voice');
 const twin = require('./twin');
+const brain = require('./brain'); // brain lane: the user's local Claude Code
 
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
-    backgroundColor: '#FFFFFF',
+    minWidth: 960,
+    minHeight: 640,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#FFFFFF',
     title: 'Bob',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } } : {}),
+    ...(process.platform === 'win32' ? { icon: path.join(__dirname, '..', 'build', 'icon.ico') } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.loadFile(path.join(__dirname, '..', 'web', 'index.html'));
 }
 
 app.whenReady().then(async () => {
+  // Dev runs (npm start) show the Bob icon in the Dock; the packaged .app gets it from build/icon.icns.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, '..', 'build', 'icon.png'));
   // Let the page use the camera and mic.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
   if (process.platform === 'darwin') {
@@ -42,9 +49,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:look', (_e, req) => vision.look(req));
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
+  ipcMain.handle('bob:ask', (e, req) => brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } }));
+  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); });
+  brain.warm();
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => brain.reset()); // stop the Claude Code process
