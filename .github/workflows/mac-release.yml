@@ -1,0 +1,38 @@
+name: Mac release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build unsigned app for Apple Silicon and Intel
+        run: npm run dist:mac -- --universal --publish never
+      - name: Verify the shipped models and preserve Mac app metadata
+        run: node tools/mac-release.cjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Bob-mac-universal
+          path: |
+            dist/Bob-mac-universal.zip
+            dist/Bob-mac-universal.zip.sha256
+            dist/READ-ME.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

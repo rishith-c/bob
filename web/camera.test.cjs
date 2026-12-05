@@ -28,6 +28,7 @@ async function page(options = {}) {
     getUserMedia: async () => stream, ...options.devices };
   const context = vm.createContext({
     setTimeout: options.setTimeout,
+    fetch: options.fetch,
     Worker: options.Worker,
     VideoFrame: options.VideoFrame || class { close() {} },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
@@ -493,4 +494,52 @@ test('automatic camera checks: a clear look moves Bob on by himself, an unsure l
   assert.equal(asks, 0);
   assert.match(unsure.elements.get('seen').textContent, /Turn the bracket/);
   assert.equal(unsure.elements.get('step').textContent, instruction);
+});
+
+
+test('inventory and preflight use library names, with readable unknown-part ids', async () => {
+  const app = await page({ fetch: async () => ({ ok: true, json: async () => [
+    {id:'jumper-ff', label:'Female-to-female jumper wires'},
+    {id:'raspberry-pi-5', name:'Raspberry Pi 5'},
+  ] }) });
+  await app.run('apply({say:"Parts checked",phase:"inventory", inventory:{seen:[], missing:["jumper-ff","raspberry-pi-5","custom-motor"]}},true)');
+  assert.match(app.elements.get('seen').textContent, /Female-to-female jumper wires, Raspberry Pi 5, custom motor/);
+  assert.equal(app.run('beforeList().missing.join(", ")'), 'Female-to-female jumper wires, Raspberry Pi 5, custom motor');
+});
+
+test('a failed library name lookup keeps inventory usable offline', async () => {
+  const app = await page({ fetch: async () => { throw Error('offline'); } });
+  await app.run('apply({say:"Parts checked",phase:"inventory", inventory:{seen:[], missing:["jumper-ff"]}},true)');
+  assert.match(app.elements.get('seen').textContent, /Missing: jumper ff/);
+});
+
+test('hands-free checks never inspect safety steps, including live-plan unplug instructions', async () => {
+  for (const check of ['power', 'pipower', 'motorpower', 'live-unplug']) {
+    let looks = 0, asks = 0;
+    const app = await page({ look: async () => { looks++; }, ask: async () => { asks++; } });
+    await app.run('toggleCamera()');
+    app.run('setPhase("build"); stopSpeaking()');
+    app.run(`steps = [{id:${JSON.stringify(check)}, say:"Disconnect power", check:"Unplug the supply (maker confirms)"}]; i=0`);
+    await app.run('autoCheck()');
+    assert.equal(looks, 0);
+    assert.equal(asks, 0);
+    assert.equal(app.run('i'), 0);
+  }
+});
+
+test('queued Next during hands-free checking cannot advance after camera change or pause/resume', async () => {
+  for (const action of ['stopCamera()', '$("pause").click(); $("pause").click()']) {
+    let finish, asks = 0;
+    const app = await page({ look: () => new Promise(resolve => { finish = resolve; }), ask: async () => { asks++; } });
+    await app.run('toggleCamera()');
+    app.run('setPhase("build"); i=2; stopSpeaking()');
+    const pending = app.run('autoCheck()');
+    await app.run('nextStep()');
+    app.run(action);
+    finish({ seen:'Old picture', confident:true, ask:'', simulated:false });
+    await pending;
+    assert.equal(asks, 0);
+    assert.equal(app.run('i'), 2);
+    assert.equal(app.run('nextAfterAuto'), false);
+  }
 });

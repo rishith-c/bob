@@ -161,6 +161,22 @@ function stopSpeaking() {
 // tools these parts take, and the safety checks. He holds the build until the maker says they're ready, and he never
 // says it's safe himself: the maker checks. The brain may send plan.before = { tools: [], safety: [] }; otherwise
 // the list is worked out from the plan's parts.
+// Names come from the bundled library; unknown parts still have readable captions offline.
+const partNames = new Map();
+function libraryPartName(id) { return partNames.get(String(id)) || String(id).replace(/-/g, ' '); }
+async function loadPartNames() {
+  if (typeof fetch !== 'function') return;
+  try {
+    const response = await fetch('../library/manifest.json');
+    if (!response.ok) return;
+    const entries = await response.json();
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      const name = entry?.label || entry?.name;
+      if (typeof entry?.id === 'string' && typeof name === 'string' && name.trim()) partNames.set(entry.id, name.trim());
+    }
+  } catch { /* the readable id remains available if the library cannot load */ }
+}
 const BEFORE_TOOLS = [
   [/screw|standoff|bracket/, 'a small Phillips screwdriver'],
   [/standoff|nut/, 'small pliers to hold the nuts'],
@@ -184,7 +200,7 @@ function beforeList() {
   const given = plan?.before || {};
   const clean = (xs) => (Array.isArray(xs) ? xs.map((x) => String(x).trim()).filter(Boolean).slice(0, 5) : null);
   return {
-    missing: beforeMissing.map((id) => String(id).replace(/-/g, ' ')),
+    missing: beforeMissing.map(libraryPartName),
     tools: clean(given.tools) || pick(BEFORE_TOOLS),
     safety: clean(given.safety) || pick(BEFORE_SAFETY),
   };
@@ -1066,12 +1082,13 @@ async function autoCheck() {
   const step = steps[i];
   if (phase !== 'build' || !step || makerConfirms(step) || sampleBuild || paused || thinking || lookBusy || checkingNext || autoBusy || bobTalking) return;
   autoBusy = true;
-  const revision = cameraRevision;
+  const revision = cameraRevision, request = lookRevision;
+  const current = () => phase === 'build' && steps[i] === step && !paused && !thinking && revision === cameraRevision && request === lookRevision;
   let pass = false;
   try {
     const r = await lookAtWorkbench();
-    if (r && steps[i] === step) autoSeen = { step, revision, r };   // Next uses this look instead of taking another
-    if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated) return;
+    if (r && current()) autoSeen = { step, revision, r };   // Next uses this look instead of taking another
+    if (!current() || !r || r.simulated) return;
     if (r.confident && !r.ask) {
       $('seen').textContent = r.seen || '';
       pass = true;
@@ -1083,7 +1100,9 @@ async function autoCheck() {
     }
   } catch { /* the maker can still press Next */ } finally {
     autoBusy = false;
-    if (pass || nextAfterAuto) { nextAfterAuto = false; nextStep(); }   // clear, or Next was pressed mid-look
+    const advance = (pass || nextAfterAuto) && current();
+    nextAfterAuto = false;
+    if (advance) nextStep();   // clear, or Next was pressed mid-look
   }
 }
 // The camera can never prove power is off: these steps are the maker's word only (id "power", "(maker confirms)" in
@@ -1134,7 +1153,7 @@ async function apply(r, fromImage = false) {
     window.bobTwin?.placeParts(lastSeen, trackScale === undefined ? undefined : { scale: trackScale });
     const missing = r.inventory.missing || [];
     window.bobMascot?.react?.(missing.length ? 'shake' : 'nod');
-    const names = missing.map((id) => String(id).replace(/-/g, ' '));
+    const names = missing.map(libraryPartName);
     $('seen').textContent = [names.length ? 'Missing: ' + names.join(', ') + '.' : '', r.inventory.ask || ''].filter(Boolean).join(' ');
   }
   const action = r.action;
@@ -1319,7 +1338,8 @@ if (typeof MutationObserver === 'function') {
   const sim = [!st.vision && 'vision', !st.voice && 'voice'].filter(Boolean);
   $('mode').textContent = sim.length ? 'Demo mode: simulated ' + sim.join(' and ') : 'Vision configured';
   await listCameras();
-  demoSteps = steps = await window.bob.steps();
+  const [loadedSteps] = await Promise.all([window.bob.steps(), loadPartNames()]);
+  demoSteps = steps = loadedSteps;
   $('step').textContent = steps[0].say;
   render();
   say('Hi, I am Bob. What are we building today?');
