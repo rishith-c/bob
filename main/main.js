@@ -153,10 +153,10 @@ app.whenReady().then(async () => {
   if (!brain.available()) agent.warm();         // voice lane: the ElevenLabs brain, connected before the first question
   // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.
   voice.warm([
-    'Hi, I am Bob. What are we building today?',
+    'Hi, I’m Bob. What are we building today?',
     'What are we building today?',
-    'That\'s the whole sample robot chassis. When you\'re done testing, unplug the motor power first, then the board.',
-    ...(() => { try { return require('../demo/steps.json').map((s) => s.say); } catch { return []; } })(),
+    'That was the last step. When you’re done testing, switch off the motor power first, then the board.',
+    ...(() => { try { return require('../demo/steps.json').flatMap((s) => [s.say, s.short].filter(Boolean)); } catch { return []; } })(),   // short forms too: hints shrink offline
   ]).then((n) => n && console.log(`voice: ${n} lines ready`));
 
   createWindow();

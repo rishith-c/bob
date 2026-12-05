@@ -1216,7 +1216,7 @@ async function nextStep({ skip = false } = {}) {
       if (paused || thinking || phase !== 'build' || steps[i] !== step || revision !== cameraRevision || request !== lookRevision) return;
       if (!r || r.simulated || !r.confident || r.ask) {
         stepOverride = { step, revision };
-        const ask = r?.ask || 'I cannot confirm this view. Adjust the part and press Look, or choose Continue anyway.';
+        const ask = r?.ask || 'I can’t see that clearly. Show me again, or say skip if you’ve checked it yourself.';
         $('seen').textContent = [r?.seen, ask].filter(Boolean).join(' ');
         setBobState('unsure');
         voice(ask);
@@ -1242,7 +1242,7 @@ function advanceStep(local = false, countSuccess = true) {
   if (!sampleBuild && !local && window.bob.ask) return talk('done, next step', true);   // Bob's brain says the next step
   if (i < steps.length - 1) { i++; if (countSuccess) rightInARow++; return showStep(); }
   setPhase('done');
-  say(`That's the whole ${lower(plan?.title || 'build')}. When you're done testing, unplug the motor power first, then the board.`);
+  say('That was the last step. When you’re done testing, switch off the motor power first, then the board.');
 }
 
 // Bob looks while vision works, then tilts his head and asks when he is not sure.
@@ -1357,5 +1357,5 @@ if (typeof MutationObserver === 'function') {
   demoSteps = steps = loadedSteps;
   $('step').textContent = steps[0].say;
   render();
-  say('Hi, I am Bob. What are we building today?');
+  say('Hi, I’m Bob. What are we building today?');
 })();
