@@ -19,6 +19,7 @@ const voice = require('./voice');
 const twin = require('./twin');
 const brain = require('./brain'); // brain lane: the user's local Claude Code
 const pose = require('./pose');   // exact part position and angle from the camera pixels
+const assembly = require('./assembly'); // voice lane (#17): one row per step check, for Databricks
 
 // Image helpers for Bob's eyes: send Claude a shrunk whole frame, then a full-resolution crop of the spot that matters.
 const frames = {
@@ -69,6 +70,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,MacWebContentsOcclusion');
 
 app.whenReady().then(async () => {
+  assembly.init(app.getPath('userData'));
   // Dev runs (npm start) show the Bob icon in the Dock; the packaged .app gets it from build/icon.icns.
   if (process.platform === 'darwin' && process.env.BOB_NO_DOCK) app.dock.hide(); // agents testing: stay out of the Dock
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, '..', 'build', 'icon.png'));
@@ -82,12 +84,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:steps', () =>
     JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'steps.json'), 'utf8')));
   ipcMain.handle('bob:status', () => status);
-  ipcMain.handle('bob:look', async (_e, req) => (await brain.look(req, frames)) || vision.look(req));
+  ipcMain.handle('bob:look', async (_e, req) => { const r = (await brain.look(req, frames)) || (await vision.look(req)); assembly.check(req, r); return r; });
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
   ipcMain.handle('bob:listen', (_e, req) => voice.listen(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
   ipcMain.handle('bob:ask', async (e, req) => {
     const r = await think(req, (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); });
+    assembly.reply(r);
     // Claude says what each part is and roughly where; the pixels say exactly where and at what angle; then Claude
     // looks at a full-resolution close-up of each part to settle which model it is, which face is up and its heading.
     if (r.inventory?.seen?.length && typeof req?.image === 'string') {
@@ -145,7 +148,7 @@ app.whenReady().then(async () => {
       return { part: pose.refine(bmp, [{ ...m, ...what }]).seen[0], say };
     } catch (err) { console.warn('spot:', err.message); return { part: null }; }
   });
-  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); agent.reset(); if (!brain.available()) agent.warm(); });
+  ipcMain.handle('bob:reset', () => { assembly.reset(); brain.reset(); brain.warm(); agent.reset(); if (!brain.available()) agent.warm(); });
   brain.warm();
   if (!brain.available()) agent.warm();         // voice lane: the ElevenLabs brain, connected before the first question
   // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.
@@ -161,4 +164,4 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => brain.reset()); // stop the Claude Code process
+app.on('before-quit', () => { brain.reset(); assembly.flush(); }); // stop the Claude Code process

@@ -36,3 +36,20 @@ Secrets set: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `BOB_TEAM_TOKEN`. Opti
 `agent` returns a short-lived signed link to the team's ElevenLabs Agent (Bob's brain on laptops without Claude Code,
 `main/agent.js`). Same gate as `tts`/`stt`. Deploy: `npx.cmd supabase functions deploy agent --remote=dqqsnrliexruoyspxmnf --use-api --yes`.
 The key needs the ElevenLabs Agents (convai) write permission.
+
+## log (Databricks assembly log, #17)
+
+`log` writes Bob's assembly rows (`main/assembly.js`: one per step check, plus plan and done) to the team's Databricks
+table with the SQL Statement Execution API. Same gate as the others. The SQL is built in the function from a fixed
+column list, with every value bound as a parameter. Without the secrets it answers 503, and the app keeps the rows in
+its local log only (`assembly-log.jsonl` in Bob's user-data folder).
+
+One-time setup (whoever owns the Databricks workspace; the token goes into Supabase only, never into the repo or chat):
+1. In Databricks: SQL Warehouses -> your warehouse -> Connection details: copy the server hostname and the warehouse
+   id (the last part of the HTTP path). Settings -> Developer -> Access tokens: make a token.
+2. `npx.cmd supabase secrets set --project-ref dqqsnrliexruoyspxmnf DATABRICKS_HOST=https://<hostname> DATABRICKS_WAREHOUSE_ID=<id> DATABRICKS_TOKEN=<token>`
+   Optional: `DATABRICKS_TABLE=<catalog>.<schema>.<table>` (default `workspace.default.bob_assembly_events`, created on
+   the first row).
+3. Deploy: `npx.cmd supabase functions deploy log --remote=dqqsnrliexruoyspxmnf --use-api --yes`.
+
+Dashboard and Genie queries: `docs/databricks.sql`.

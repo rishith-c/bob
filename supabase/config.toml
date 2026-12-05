@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.agent]
 verify_jwt = false
+
+[functions.log]
+verify_jwt = false
