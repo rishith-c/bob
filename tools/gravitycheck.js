@@ -71,5 +71,24 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
     if (hover > n * 0.15) problems.push(`${name}: hovers just above the surface along ${Math.round((100 * hover) / n)}% of it (should rest on it)`);
     wires.push({ name, lowMm: +(Math.min(...pts.map((p) => p.y)) / MM).toFixed(1), highMm: +(Math.max(...pts.map((p) => p.y)) / MM).toFixed(1) });
   });
+  // ---- rope wires (web/scene/ropes.js, meshes named wire*): simulated rope, so check the shape it settled into.
+  // No vertex under the mat, and a rope touches something somewhere: a lead held up by nothing is floating.
+  scene.traverse((m) => {
+    if (!m.isMesh || !/^wire/.test(m.name) || m.geometry?.type === 'TubeGeometry' || !m.geometry?.attributes?.position) return;
+    let v = m; while (v) { if (!v.visible) return; v = v.parent; }
+    m.updateMatrixWorld(true);
+    const pos = m.geometry.attributes.position, p = new (scene.position.constructor)(), step = Math.max(1, Math.floor(pos.count / 400));
+    let low = Infinity, high = -Infinity, touch = Infinity;
+    for (let k = 0; k < pos.count; k += step) {
+      p.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
+      low = Math.min(low, p.y); high = Math.max(high, p.y);
+      touch = Math.min(touch, p.y - surfaceUnder(p));
+    }
+    if (!Number.isFinite(low)) return;
+    const name = `rope ${m.name}`;
+    if (low < -tol) problems.push(`${name}: ${(-low / MM).toFixed(1)} mm under the mat`);
+    if (touch > hoverMm * MM) problems.push(`${name}: touches nothing - its lowest point is ${(touch / MM).toFixed(1)} mm above what's under it`);
+    wires.push({ name, lowMm: +(low / MM).toFixed(1), highMm: +(high / MM).toFixed(1) });
+  });
   return { ok: !problems.length, problems, parts: shown.map(([o]) => nameOf(o)), wires };
 }
