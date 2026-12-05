@@ -52,4 +52,15 @@ One-time setup (whoever owns the Databricks workspace; the token goes into Supab
    the first row).
 3. Deploy: `npx.cmd supabase functions deploy log --remote=dqqsnrliexruoyspxmnf --use-api --yes`.
 
+The token needs **full SQL access**. A token made with the read-only SQL level reads fine but every write fails with
+`OP_NOT_SUPPORTED_READ_ONLY`; the app then turns the log off for the run and says so.
+
+Read side: `POST {"insights": {"project": "<plan title>"}}` returns, per step, `{ makers, missedFirst, slip }`: how many
+builders checked it, how many missed it on the first look, and the slip Bob saw most. Simulated eyes and the check
+tool's rows (`eyes = 'live-test'`) are left out. `main/assembly.js` asks it before each build; at a step 3+ builders and
+40%+ miss, Bob gives a one-line heads-up. The SQL is the same in both files (a test keeps them equal).
+
+The app only talks to `log` when the laptop opts in with `BOB_ASSEMBLY_LOG=1`. Check the pipe:
+`node tools/databricks-check.cjs` (writes 4 labelled test builds and reads them back; `--read` to only read).
+
 Dashboard and Genie queries: `docs/databricks.sql`.
