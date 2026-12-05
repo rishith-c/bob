@@ -109,10 +109,12 @@ async function build({ image } = {}) {
 
   const key = crypto.createHash('sha1').update(image).digest('hex');
   const cached = path.join(CACHE_DIR, `${key}.glb`);
-  if (fs.existsSync(cached)) {
-    const meta = fs.existsSync(`${cached}.src`) ? fs.readFileSync(`${cached}.src`, 'utf8') : 'cache';
-    return done({ glb: fs.readFileSync(cached).toString('base64'), source: `cache:${meta}`, simulated: false });
-  }
+  try {
+    if (fs.existsSync(cached)) {
+      const meta = fs.existsSync(`${cached}.src`) ? fs.readFileSync(`${cached}.src`, 'utf8') : 'cache';
+      return done({ glb: fs.readFileSync(cached).toString('base64'), source: `cache:${meta}`, simulated: false });
+    }
+  } catch { /* Cache may disappear or become unreadable; try the providers instead. */ }
 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(new Error(`timed out after ${TIMEOUT_MS / 1000} s`)), TIMEOUT_MS);

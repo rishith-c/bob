@@ -71,6 +71,31 @@ test('provider error falls back to simulated with error', () => withEnv({ NVIDIA
   assert.match(r.error, /nvidia 422/);
 }));
 
+test('unreadable cached model retries the provider and still falls back if it fails', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const image = Buffer.from('unreadable-cache-frame').toString('base64');
+  const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
+  const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, 'cached model');
+  const readFile = fs.readFileSync;
+  let calls = 0;
+  try {
+    fs.readFileSync = (file, ...args) => {
+      if (file === cached) throw new Error('cache read failed');
+      return readFile(file, ...args);
+    };
+    global.fetch = async () => { calls++; return new Response('unavailable', { status: 503 }); };
+    const r = await twin.build({ image });
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(r.simulated, true);
+    assert.strictEqual(r.source, 'sample');
+    assert.match(r.error, /nvidia 503/);
+    assert.ok(r.glb, 'sample model remains available');
+  } finally {
+    fs.readFileSync = readFile;
+  }
+}));
+
 test('timeout after 120 s falls back to simulated', (t) => withEnv({ HF_TOKEN: 'test-token' }, async () => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A fetch that never answers until aborted.
