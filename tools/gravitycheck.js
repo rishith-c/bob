@@ -72,7 +72,9 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
     wires.push({ name, lowMm: +(Math.min(...pts.map((p) => p.y)) / MM).toFixed(1), highMm: +(Math.max(...pts.map((p) => p.y)) / MM).toFixed(1) });
   });
   // ---- rope wires (web/scene/ropes.js, meshes named wire*): simulated rope, so check the shape it settled into.
-  // No vertex under the mat, and a rope touches something somewhere: a lead held up by nothing is floating.
+  // No vertex under the mat, and a rope touches something somewhere: a lead held up by nothing is floating. A part in
+  // the 3D hand (visible, not on the bench) holds its lead up, so touching a held part counts.
+  const held = [...parts.values()].filter((o) => o.visible && o.parent && o.parent !== scene).map((o) => box(o).expandByScalar(5 * MM)).filter((b) => !b.isEmpty());
   scene.traverse((m) => {
     if (!m.isMesh || !/^wire/.test(m.name) || m.geometry?.type === 'TubeGeometry' || !m.geometry?.attributes?.position) return;
     let v = m; while (v) { if (!v.visible) return; v = v.parent; }
@@ -82,7 +84,7 @@ export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = 
     for (let k = 0; k < pos.count; k += step) {
       p.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
       low = Math.min(low, p.y); high = Math.max(high, p.y);
-      touch = Math.min(touch, p.y - surfaceUnder(p));
+      touch = Math.min(touch, held.some((b) => b.containsPoint(p)) ? 0 : p.y - surfaceUnder(p));
     }
     if (!Number.isFinite(low)) return;
     const name = `rope ${m.name}`;
