@@ -50,7 +50,9 @@ async function startCamera() {
     await $('camera').play();
     const track = stream.getVideoTracks()[0];
     track.onended = () => { if (stream === acquired) stopCamera('Camera disconnected. Reconnect it and turn Camera on.'); };
-    track.onmute = () => { if (stream === acquired) $('camera-status').textContent = 'Camera interrupted. Look will use Demo mode until frames resume.'; };
+    track.onmute = () => {
+      if (stream === acquired) { cameraRevision++; render(); }
+    };
     track.onunmute = () => { if (stream === acquired) render(); };
     await listCameras(track.getSettings().deviceId);
     render();
@@ -77,7 +79,8 @@ async function toggleCamera() {
 function render() {
   $('cam-toggle').textContent = 'Camera: ' + (stream ? 'on' : 'off');
   $('cam-toggle').setAttribute('aria-pressed', String(!!stream));
-  if (stream) $('camera-status').textContent = 'Camera on. ' + cameraNotice;
+  if (stream) $('camera-status').textContent = stream.getVideoTracks().some((t) => t.muted)
+    ? 'Camera interrupted. Look will use Demo mode until frames resume.' : 'Camera on. ' + cameraNotice;
   else if ($('camera-status').textContent === 'Camera on') $('camera-status').textContent = 'Camera off';
   $('mute').textContent = 'Voice: ' + (muted ? 'muted' : 'on');
   $('mute').setAttribute('aria-pressed', String(muted));
