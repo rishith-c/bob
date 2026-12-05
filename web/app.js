@@ -342,7 +342,7 @@ function startSampleBuild() {
   if (!demoSteps.length || paused || thinking || lookBusy) return;
   stopSpeaking();
   sampleBuild = true;
-  steps = demoSteps;
+  steps = demoSteps.filter(onSampleBench);           // only steps whose parts are in the sample photo
   i = 0; rightInARow = 0;
   plan = { title: 'Sample robot chassis', parts: [...new Set(DEMO_SEEN.map(p => p.id))], steps };
   expandedBench = true;
@@ -881,6 +881,10 @@ function sampleBenchPath() {
   return plan?.parts?.some(p => /raspberry|pi[- ]?5/i.test(String(p?.id || p)))
     ? '../demo/assets/overhead-sample-pi.jpg' : SAMPLE;
 }
+// The sample photo has the chassis parts but no Pi, jumpers or battery: the sample build stops at the motor wires
+// instead of zooming into a Pi that isn't there. The safety step always stays.
+const SAMPLE_PARTS = new Set(['plate', 'bracket', 'motor', 'screw', 'wheel', 'driver', 'cable']);
+function onSampleBench(step) { return step.id === 'power' || SAMPLE_PARTS.has(step.scene?.part); }
 const DEMO_SEEN = [                                    // matches demo/assets/overhead-sample.jpg and the scene's part ids
   ['chassis-plate', 'Chassis plate', 0.23, 0.5], ['tt-motor', 'Motor', 0.53, 0.12], ['tt-motor', 'Motor', 0.53, 0.31],
   ['motor-bracket', 'Motor bracket', 0.49, 0.51], ['motor-bracket', 'Motor bracket', 0.62, 0.51],
