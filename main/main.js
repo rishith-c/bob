@@ -67,10 +67,16 @@ function createWindow() {
     title: 'Bob',
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } } : {}),
     ...(process.platform === 'win32' ? { icon: path.join(__dirname, '..', 'build', 'icon.ico') } : {}),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.loadFile(path.join(__dirname, '..', 'web', 'index.html'));
 }
+
+// Bob keeps watching the bench and drawing the twin when another window covers his (a second screen, a demo with
+// slides in front): without these the page stops drawing and tracking the moment it is covered.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,MacWebContentsOcclusion');
 
 app.whenReady().then(async () => {
   // Dev runs (npm start) show the Bob icon in the Dock; the packaged .app gets it from build/icon.icns.
