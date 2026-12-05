@@ -63,6 +63,13 @@ test('a whitespace-only image does not reach a 3D provider', () => withEnv({ NVI
   assert.match(r.error, /invalid image/);
 }));
 
+test('malformed base64 frames are rejected before any provider request', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  global.fetch = () => { throw new Error('must not call the network'); };
+  const r = await twin.build({ image: 'not%base64' });
+  assert.strictEqual(r.simulated, true);
+  assert.match(r.error, /invalid base64 image/);
+}));
+
 test('offline mode does not contact a 3D provider even when keys are configured', () => withEnv({ BOB_OFFLINE: '1', NVIDIA_API_KEY: 'test-key', HF_TOKEN: 'test-token' }, async () => {
   global.fetch = () => { throw new Error('must not call the network'); };
   const r = await twin.build({ image: IMAGE });
