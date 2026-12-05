@@ -33,8 +33,10 @@
 <aside>
   <div class="row" id="states"></div>
   <div class="row"><button id="celebrate">celebrate()</button><button id="theme">dark background</button></div>
+  <div class="row" id="reacts"></div>
   <label>speakLevel <input id="level" type="range" min="0" max="1" step="0.01" value="0"> <span id="lv">0</span></label>
   <label><input id="talk" type="checkbox"> fake speech (syllables)</label>
+  <label><input id="user" type="checkbox"> fake user voice (listenLevel)</label>
   <label><input id="follow" type="checkbox" checked> lookAt follows the mouse</label>
   <div>
     <div id="overlay"><img src="bob.svg" alt=""><img class="ref" src="../assets/bob-mascot.png" alt=""></div>
@@ -64,13 +66,17 @@
   if (q.get('look')) { document.getElementById('follow').checked = false; const [x, y] = q.get('look').split(',').map(Number); setInterval(() => bob.lookAt(x, y), 200); bob.lookAt(x, y); }
   if (q.has('celebrate')) setTimeout(() => bob.celebrate(), +q.get('celebrate') || 300);
   document.getElementById('celebrate').onclick = () => bob.celebrate();
+  for (const k of ['nod', 'perk', 'surprise', 'shake', 'aha']) {
+    const b = document.createElement('button'); b.textContent = `react('${k}')`; b.onclick = () => bob.react(k);
+    document.getElementById('reacts').appendChild(b);
+  }
   document.getElementById('theme').onclick = (e) => {
     const on = document.body.classList.toggle('dark');
     e.target.setAttribute('aria-pressed', on);
   };
 
   // speakLevel: the slider, or a fake syllable envelope (stand-in for an AnalyserNode on the TTS audio)
-  const level = document.getElementById('level'), lv = document.getElementById('lv'), talk = document.getElementById('talk');
+  const level = document.getElementById('level'), lv = document.getElementById('lv'), talk = document.getElementById('talk'), user = document.getElementById('user');
   let syll = 0, next = 0;
   (function loop(t) {
     let v = q.get('level') ? +q.get('level') : +level.value;
@@ -82,6 +88,10 @@
     }
     lv.textContent = (+v).toFixed(2);
     bob.speakLevel(v);
+    if (user.checked) {   // phrases of ~1.2-2.4 s with pauses, like someone describing their build
+      const ph = (t / 1000) % 3.2;
+      bob.listenLevel(ph < 2.2 ? 0.25 + 0.3 * Math.abs(Math.sin(t / 130)) : 0);
+    }
     requestAnimationFrame(loop);
   })(0);
 
@@ -112,21 +122,42 @@
   }
   iou();
 
-  // film(fn, ms, every): run fn, snapshot the live SVG every `every` ms for `ms`, then show the frames as one
-  // contact sheet (a single real run, so the motion can be judged frame by frame)
-  window.film = async (fn, ms = 1800, every = 60, cols = 10) => {
+  // film(name): a deterministic recording. The engine clock is stepped by hand at 60 fps (bob._step), scene events
+  // and audio levels are functions of that clock, and every `every`-th frame is snapshotted into one contact sheet.
+  // ?film=<scene>&ms=2000&every=3&w=110&cols=12  (every = frames between snapshots; 3 = 20 snapshots per second)
+  const voice = (t) => {   // a deterministic voice: ~4.5 syllables/s, louder stressed ones, a pause each 2.6 s
+    if (t % 2.6 > 2.05) return 0;
+    const s = Math.max(0, Math.sin(2 * Math.PI * (4.4 * t + 0.25 * Math.sin(2 * Math.PI * 0.7 * t))));
+    return Math.pow(s, 0.8) * (0.42 + 0.38 * Math.max(0, Math.sin(2 * Math.PI * 0.9 * t + 1)));
+  };
+  const SCENES = {
+    celebrate: { ev: [[0.3, () => bob.celebrate()]] },
+    idle: { ev: [] },
+    unsure: { ev: [[0.2, () => bob.setState('unsure')]] },
+    thinking: { ev: [[0.2, () => bob.setState('thinking')]] },
+    listening: { ev: [[0.2, () => bob.setState('listening')]] },
+    happy: { ev: [[0.2, () => bob.setState('happy')]] },
+    looking: { ev: [[0.2, () => bob.setState('looking')], [0.6, () => bob.lookAt(-0.9, 0.4)], [1.4, () => bob.lookAt(0.8, 0.5)], [2.2, () => bob.lookAt(0.2, -0.6)]] },
+    speaking: { ev: [[0.2, () => bob.setState('speaking')]], speak: (t) => (t > 0.3 ? voice(t - 0.3) : 0) },
+    userTalks: { ev: [[0.2, () => bob.setState('listening')]], listen: (t) => (t > 0.5 && (t - 0.5) % 3 < 1.8 ? 0.25 + 0.3 * Math.abs(Math.sin(t * 7.7)) : 0) },
+    react: { ev: (q.get('kinds') || 'nod,perk,surprise,shake,aha').split(',').map((k, i) => [0.3 + i * 0.9, () => bob.react(k)]) },
+    sequence: { ev: [[0.2, () => bob.setState('listening')], [1.4, () => bob.setState('thinking')], [2.8, () => bob.setState('speaking')], [4.6, () => bob.setState('idle')]], speak: (t) => (t > 2.8 && t < 4.6 ? voice(t - 2.8) : 0) },
+  };
+  window.film = async (name, ms = 2000, every = 3, cols = 12) => {
+    const sc = SCENES[name];
     const svg = document.querySelector('#host svg');
     const frames = [];
-    const t0 = performance.now();
-    fn?.();
-    await new Promise((res) => {
-      (function grab() {
-        const t = performance.now() - t0;
-        if (frames.length === 0 || t >= frames.length * every) frames.push([t, new XMLSerializer().serializeToString(svg)]);
-        t < ms ? requestAnimationFrame(grab) : res();
-      })();
-    });
-    const W = 130, H = 220, rows = Math.ceil(frames.length / cols);
+    const ev = [...sc.ev];
+    const N = Math.round(ms / 1000 * 60);
+    for (let f = 0; f <= N; f++) {
+      const t = f / 60;
+      while (ev.length && ev[0][0] <= t) ev.shift()[1]();
+      if (sc.speak) bob.speakLevel(sc.speak(t));
+      if (sc.listen) bob.listenLevel(sc.listen(t));
+      bob._step(1 / 60);
+      if (f % every === 0) frames.push([t * 1000, new XMLSerializer().serializeToString(svg)]);
+    }
+    const TOP = +(q.get('top') || 420), W = +(q.get('w') || 110), H = Math.round(W * (850 + TOP) / 760) + 20, rows = Math.ceil(frames.length / cols);
     const c = document.createElement('canvas');
     c.width = W * cols; c.height = H * rows;
     const g = c.getContext('2d');
@@ -134,28 +165,18 @@
     for (let i = 0; i < frames.length; i++) {
       const [t, src] = frames[i];
       const img = new Image();
-      const sized = src.replace('viewBox="-12 -12 760 850"', 'viewBox="-12 -280 760 1130"').replace(/width="[^"]*" height="[^"]*"/, `width="${W}" height="${H - 30}"`);
+      const sized = src.replace('viewBox="-12 -12 760 850"', `viewBox="-12 ${-TOP} 760 ${850 + TOP}"`).replace(/width="[^"]*" height="[^"]*"/, `width="${W}" height="${H - 20}"`);
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sized);
       await img.decode();
-      g.drawImage(img, (i % cols) * W, Math.floor(i / cols) * H + 22, W, H - 30);
-      g.fillStyle = '#e33'; g.font = '11px sans-serif'; g.fillText(`${Math.round(t)} ms`, (i % cols) * W + 4, Math.floor(i / cols) * H + 12);
+      g.drawImage(img, (i % cols) * W, Math.floor(i / cols) * H + 16, W, H - 20);
+      g.fillStyle = '#e33'; g.font = '10px sans-serif'; g.fillText(`${Math.round(t)}`, (i % cols) * W + 3, Math.floor(i / cols) * H + 11);
     }
     let out = document.getElementById('film');
-    if (!out) { out = document.createElement('img'); out.id = 'film'; out.style.cssText = 'position:fixed;inset:0;margin:auto;max-width:100%;max-height:100%;z-index:9;background:inherit'; out.onclick = () => out.remove(); document.body.appendChild(out); }
+    if (!out) { out = document.createElement('img'); out.id = 'film'; out.style.cssText = 'position:fixed;left:0;top:0;width:100%;z-index:9;background:inherit'; out.onclick = () => out.remove(); document.body.appendChild(out); }
     out.src = c.toDataURL();
     return frames.length;
   };
-  // ?film=celebrate|unsure|thinking|speaking|listening|look : record one run after 800 ms of idle
-  const scenes = {
-    celebrate: () => bob.celebrate(),
-    unsure: () => bob.setState('unsure'),
-    thinking: () => bob.setState('thinking'),
-    listening: () => bob.setState('listening'),
-    happy: () => bob.setState('happy'),
-    speaking: () => { bob.setState('speaking'); talk.checked = true; },
-    look: () => { bob.setState('looking'); let i = 0; const pts = [[-0.9, 0.4], [0.8, 0.5], [0.2, -0.6]]; const id = setInterval(() => { bob.lookAt(...pts[Math.floor(i++ / 10) % 3]); }, 60); setTimeout(() => clearInterval(id), 2200); },
-  };
-  if (q.get('film')) { follow.checked = false; setTimeout(() => film(scenes[q.get('film')], +q.get('ms') || 1800, +q.get('every') || 60, 10), 800); }
+  if (q.get('film')) { follow.checked = false; film(q.get('film'), +q.get('ms') || 2000, +q.get('every') || 3, +q.get('cols') || 12); }
 </script>
 </body>
 </html>

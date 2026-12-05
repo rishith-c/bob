@@ -58,6 +58,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   // Dev runs (npm start) show the Bob icon in the Dock; the packaged .app gets it from build/icon.icns.
+  if (process.platform === 'darwin' && process.env.BOB_NO_DOCK) app.dock.hide(); // agents testing: stay out of the Dock
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, '..', 'build', 'icon.png'));
   // Let the page use the camera and mic.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
