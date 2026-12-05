@@ -7,10 +7,10 @@
       "name": "Raspberry Pi 4 Model B",
       "what": "Small Linux computer with a 40-pin GPIO header; its GPIO pins are 3.3 V logic.",
       "power": {
-        "supply": "5 V via USB-C, rated 3 A or more (the 5 V header pins can also feed 5 V in)",
+        "supply": "5 V via USB-C, rated 3 A or more",
         "typical": "600 mA bare board",
         "usb_max": "1.2 A total for USB peripherals",
-        "gpio": "3.3 V logic, not 5 V tolerant; 50 mA total for all GPIO pins (per-pin max not specified for BCM2711)"
+        "gpio": "3.3 V logic, not 5 V tolerant; 50 mA total for all GPIO pins"
       },
       "header": {
         "pins": 40,
@@ -75,9 +75,19 @@
           "does": "5 V rail: power out to small peripherals, or 5 V power in to the Pi"
         },
         {
+          "name": "GPIO2",
+          "pin": 3,
+          "does": "I2C SDA (data); fixed 1.8 kohm pull-up to 3.3 V"
+        },
+        {
           "name": "5V",
           "pin": 4,
           "does": "same as pin 2"
+        },
+        {
+          "name": "GPIO3",
+          "pin": 5,
+          "does": "I2C SCL (clock); fixed 1.8 kohm pull-up to 3.3 V"
         },
         {
           "name": "GND",
@@ -140,16 +150,6 @@
           "does": "ground"
         },
         {
-          "name": "GPIO12",
-          "pin": 32,
-          "does": "general purpose pin, also PWM0 output"
-        },
-        {
-          "name": "GPIO13",
-          "pin": 33,
-          "does": "general purpose pin, also PWM1 output"
-        },
-        {
           "name": "GND",
           "pin": 34,
           "does": "ground"
@@ -186,13 +186,16 @@
       "sources": [
         "https://www.raspberrypi.com/documentation/computers/raspberry-pi.html",
         "https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008344-DS-2-raspberry-pi-4-product-brief.pdf",
-        "https://gpiozero.readthedocs.io/en/stable/cli_pinout.html"
+        "https://gpiozero.readthedocs.io/en/stable/cli_pinout.html",
+        "https://github.com/raspberrypi/documentation/blob/master/documentation/asciidoc/computers/configuration/interfaces.adoc"
       ],
       "notes": [
         "Per-pin GPIO current: the docs' Outputs paragraph says 'up to 16 mA' per pin, but its safe-current table lists the Pi 4 (BCM2711) per-pin maximum as 'Not specified' with 50 mA total. Use 50 mA total and keep each pin to signals.",
         "Product brief: a good 2.5 A supply can be used if USB peripherals draw under 500 mA in total; 3 A is the documented minimum otherwise.",
         "Header map is the gpiozero pinout output for the 40-pin J8 header; all 40 pins match pinout.xyz and the official pin-functions table rows checked (1, 2, 4, 6, 9, 11 to 17).",
-        "Pin-1 position is the official docs' text: header along the top edge of standard boards, 'Pin 1 is located in the lower-left corner of the header'. No source gives a camera-visible marking such as a pad shape."
+        "Pin-1 position is the official docs' text: header along the top edge of standard boards, 'Pin 1 is located in the lower-left corner of the header'. No source gives a camera-visible marking such as a pad shape.",
+        "GPIO2 (pin 3) and GPIO3 (pin 5) are I2C SDA and SCL with fixed 1.8 kohm pull-ups to 3.3 V (official pin-functions table). Turn I2C on with raspi-config: 3 Interface Options > I5 I2C.",
+        "The 5 V header pins can also feed 5 V into the Pi (official pin-functions table); per-pin GPIO maximum is not specified for BCM2711."
       ]
     },
     "raspberry-pi-5": {
@@ -226,9 +229,19 @@
           "does": "5 V rail: power out, or 5 V power in"
         },
         {
+          "name": "GPIO2",
+          "pin": 3,
+          "does": "I2C SDA (data); fixed 1.8 kohm pull-up to 3.3 V"
+        },
+        {
           "name": "5V",
           "pin": 4,
           "does": "same as pin 2"
+        },
+        {
+          "name": "GPIO3",
+          "pin": 5,
+          "does": "I2C SCL (clock); fixed 1.8 kohm pull-up to 3.3 V"
         },
         {
           "name": "GND",
@@ -284,16 +297,6 @@
           "name": "GND",
           "pin": 30,
           "does": "ground"
-        },
-        {
-          "name": "GPIO12",
-          "pin": 32,
-          "does": "general purpose pin, also PWM0 output"
-        },
-        {
-          "name": "GPIO13",
-          "pin": 33,
-          "does": "general purpose pin, also PWM1 output"
         },
         {
           "name": "GND",
@@ -1006,9 +1009,411 @@
       "notes": [
         "Not a single product: this is the requirement the servo sets. Arduino's guide shows the same idea (an AC adapter's leads into a breadboard)."
       ]
+    },
+    "pca9685": {
+      "name": "PCA9685 16-channel PWM servo driver (Adafruit 815)",
+      "what": "I2C board that makes 16 servo signals; the chip runs on VCC, servos on a separate V+ rail.",
+      "power": {
+        "VCC": "logic, 2.3 to 5.5 V, 10 mA max; from a Pi use 3.3 V (it also feeds the SDA/SCL pull-ups)",
+        "V+": "servos, 5 to 6 V into the screw terminal; the chip doesn't use it",
+        "outputs": "PWM high = VCC via 220 ohm, 25 mA max per pin; one frequency for all 16 (servos: 50 Hz)",
+        "I2C": "address 0x40 by default"
+      },
+      "pins": [
+        {
+          "name": "VCC",
+          "does": "chip logic only"
+        },
+        {
+          "name": "GND",
+          "does": "common ground, must connect"
+        },
+        {
+          "name": "SDA",
+          "does": "I2C data"
+        },
+        {
+          "name": "SCL",
+          "does": "I2C clock"
+        },
+        {
+          "name": "OE",
+          "does": "leave unconnected (pulled low = on)"
+        },
+        {
+          "name": "V+",
+          "does": "side-header servo power, not listed as polarity protected"
+        },
+        {
+          "name": "terminal +",
+          "does": "servo supply plus, polarity protected"
+        },
+        {
+          "name": "terminal -",
+          "does": "servo supply minus"
+        },
+        {
+          "name": "PWM row",
+          "does": "signal, channels 0 to 15"
+        },
+        {
+          "name": "V+ row",
+          "does": "servo plus"
+        },
+        {
+          "name": "GND row",
+          "does": "servo ground"
+        }
+      ],
+      "rules": [
+        "Channel pins: PWM, V+, GND; brown on GND, orange on PWM (Adafruit: ground bottom row, signal top).",
+        "Servo power only through the screw terminal.",
+        "Enable I2C on the Pi first."
+      ],
+      "mistakes": [
+        {
+          "mistake": "VCC from Pi 5 V",
+          "spot": "VCC jumper on the Pi's edge row at the pin-1 end instead of pin 1, inner row"
+        },
+        {
+          "mistake": "Servo plug reversed",
+          "spot": "brown wire on the PWM row"
+        },
+        {
+          "mistake": "Servo supply not in the terminal",
+          "spot": "supply leads on VCC, the side V+ pin or the Pi"
+        }
+      ],
+      "never": [
+        "Never power servos from VCC or join V+ to VCC.",
+        "Never use 5 V on VCC when it is wired to a Pi: its pull-ups would pull the Pi's SDA and SCL above 3.3 V."
+      ],
+      "sources": [
+        "https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf",
+        "https://learn.adafruit.com/16-channel-pwm-servo-driver/pinouts",
+        "https://learn.adafruit.com/16-channel-pwm-servo-driver/hooking-it-up",
+        "https://learn.adafruit.com/16-channel-pwm-servo-driver/python-circuitpython",
+        "https://www.adafruit.com/product/815"
+      ],
+      "notes": [
+        "Logic VCC: NXP gives 2.3 to 5.5 V (6.0 V absolute max); Adafruit's pinout page says 3 to 5 V.",
+        "V+ limit: the hooking-up page says 'can be as high as 6V'; the pinout page says 5 to 6 V for servos and 'if you have to, you can go higher to 12VDC'. Use 5 to 6 V: the MG996R's own ceiling is 6.6 V.",
+        "Frequency: Adafruit's text says servos need 60 Hz; ServoKit defaults to 50 Hz, which matches the MG996R's 20 ms period. Use 50 Hz.",
+        "Reverse-polarity protection: Adafruit lists it on the terminal block input only and recommends the terminal for power.",
+        "No source gives a current rating for the V+ rail or the board traces, or colours for the 3-pin header rows; Adafruit ships plain headers, so match the silkscreen labels, not colours.",
+        "PWM high is VCC (3.3 V here), the same level as driving the servo straight from a Pi GPIO; no MG996R source states its minimum signal-high voltage.",
+        "VCC level: Adafruit says VCC feeds 10 kohm pull-ups on SDA/SCL and should match the controller's logic level; the Pi has 1.8 kohm pull-ups to 3.3 V and is not 5 V tolerant. With VCC at 5 V the lines would idle near 3.3 + 1.7 x 1.8/11.8 = 3.56 V, above 3.3 V."
+      ]
     }
   },
   "recipes": {
+    "pi4-pca9685-mg996r-sweep": {
+      "title": "Raspberry Pi 4 sweeps an MG996R through a PCA9685 servo driver",
+      "match": [
+        "raspberry-pi-4",
+        "pca9685",
+        "mg996r"
+      ],
+      "parts": [
+        {
+          "id": "raspberry-pi-4",
+          "qty": 1
+        },
+        {
+          "id": "pca9685",
+          "qty": 1
+        },
+        {
+          "id": "mg996r",
+          "qty": 1
+        },
+        {
+          "id": "servo-supply",
+          "qty": 1,
+          "note": "5 to 6 V, 2.5 A or more, bare leads for the screw terminal"
+        },
+        {
+          "id": "jumper-ff",
+          "qty": 4,
+          "note": "female-to-female: the Pi header and the driver's header pins are both male"
+        },
+        {
+          "id": "pi-power",
+          "qty": 1,
+          "note": "the Pi's own USB-C supply, 5 V rated 3 A or more"
+        },
+        {
+          "id": "pi-setup",
+          "qty": 1,
+          "note": "Raspberry Pi OS and a way to type on the Pi"
+        }
+      ],
+      "wiring": [
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "3V3",
+            "physical": 1
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "VCC"
+          },
+          "via": "jumper-ff",
+          "why": "logic power at the Pi's own 3.3 V, so SDA and SCL stay at 3.3 V"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "GPIO2",
+            "physical": 3
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "SDA"
+          },
+          "via": "jumper-ff"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "GPIO3",
+            "physical": 5
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "SCL"
+          },
+          "via": "jumper-ff"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "GND",
+            "physical": 6
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "GND"
+          },
+          "via": "jumper-ff",
+          "why": "shared ground for I2C and the servo signal"
+        },
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "plus"
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "terminal +"
+          },
+          "why": "servo power, polarity protected"
+        },
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "minus"
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "terminal -"
+          }
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "signal"
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "PWM row",
+            "channel": 0
+          },
+          "wire": "orange"
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "power"
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "V+ row",
+            "channel": 0
+          },
+          "wire": "red"
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "ground"
+          },
+          "to": {
+            "part": "pca9685",
+            "pin": "GND row",
+            "channel": 0
+          },
+          "wire": "brown"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "USB-C"
+          },
+          "to": {
+            "external": "Pi USB-C supply, 5 V 3 A"
+          }
+        }
+      ],
+      "summary": "Pi pin 1 (3V3) to VCC, pin 3 (GPIO2, SDA) to SDA, pin 5 (GPIO3, SCL) to SCL, pin 6 (GND) to GND; a separate 5 to 6 V 2.5 A+ supply into the screw terminal; MG996R on channel 0, orange on PWM, red on V+, brown on GND; the Pi on its own USB-C supply. Nothing on Pi pins 2 or 4, nothing between V+ and VCC.",
+      "why_separate_supply": "The MG996R can draw 2.5 A at stall. VCC only powers the chip (10 mA max); servo current flows from the terminal through V+.",
+      "power_on": [
+        "Everything unplugged while wiring; the maker confirms.",
+        "Plug in the Pi's USB-C supply and let it boot.",
+        "Turn on I2C and install the library.",
+        "Hands clear of the horn, then switch on the servo supply.",
+        "Run the test script."
+      ],
+      "power_off": [
+        "Stop the script.",
+        "Switch off and unplug the servo supply.",
+        "Shut the Pi down, then unplug it."
+      ],
+      "steps": [
+        {
+          "id": "unplug",
+          "say": "Unplug the Pi and keep the servo supply off and unplugged. Tell me when both are.",
+          "check": "Pi's USB-C cable out; supply leads not in the terminal (maker confirms)",
+          "ask": "Why do you think we wire with everything off?",
+          "why": "A slipped wire on a powered header can put 5 volts on a pin that only takes 3.3."
+        },
+        {
+          "id": "orient",
+          "say": "Turn the Pi face up so its pin header runs along the edge farthest from you.",
+          "check": "Pi face up, 40-pin header along the long edge farthest from the maker",
+          "ask": "Which end of the header do you think pin 1 is at?",
+          "why": "Pin 1 is the left end, on the row nearer you. Odd pins are on that row, even pins on the edge row."
+        },
+        {
+          "id": "find-pins",
+          "say": "We'll use pins 1, 3, 5 and 6, all at the pin-1 end.",
+          "check": "maker pointing at the first three inner-row pins and the third edge-row pin",
+          "ask": "Which of those four is on the edge row?",
+          "why": "Even pins are on the edge row, so pin 6 is there; 1, 3 and 5 are the first three on the inner row."
+        },
+        {
+          "id": "vcc",
+          "say": "Jumper Pi pin 1, the 3.3 volt pin, to the driver's VCC.",
+          "check": "jumper on the first inner-row pin, other end on the pin printed VCC",
+          "ask": "Why 3.3 volts and not the Pi's 5 volt pin?",
+          "why": "VCC also pulls SDA and SCL up. At 5 volts it would pull the Pi's pins above 3.3 volts, and they aren't 5 volt tolerant."
+        },
+        {
+          "id": "ground",
+          "say": "Jumper Pi pin 6 to the driver's GND.",
+          "check": "jumper on the third edge-row pin, other end on the pin printed GND",
+          "ask": "Why does the driver need the Pi's ground?",
+          "why": "I2C and the servo signal are voltages measured from ground, so both boards need the same one."
+        },
+        {
+          "id": "i2c",
+          "say": "Now pin 3 to SDA and pin 5 to SCL.",
+          "check": "jumpers on the second and third inner-row pins, going to SDA and SCL",
+          "ask": "Which of the two lines do you think is the clock?",
+          "why": "SCL is the clock and SDA carries the data."
+        },
+        {
+          "id": "terminal",
+          "say": "Supply still off: its plus lead into the terminal marked plus, minus into minus, then tighten both screws.",
+          "check": "two supply leads clamped in the driver's screw terminal, no bare copper outside it",
+          "ask": "Why the screw terminal instead of the V+ pin on the side?",
+          "why": "Adafruit lists reverse-polarity protection only on the terminal input."
+        },
+        {
+          "id": "servo",
+          "say": "Plug the servo onto channel 0: brown on the GND row, orange on the PWM row.",
+          "check": "servo plug on the channel-0 pins, brown wire on the row labelled GND",
+          "ask": "Which wire should sit on the PWM row?",
+          "why": "Orange is the signal. Red takes V+, brown takes ground."
+        },
+        {
+          "id": "trace",
+          "say": "Trace every wire with a finger and tell me where each goes.",
+          "check": "four jumpers on Pi pins 1, 3, 5, 6; nothing on pins 2 or 4; supply only in the screw terminal",
+          "ask": "Is anything joining V+ to VCC or to the Pi?",
+          "why": "Servo power must stay on V+; VCC and the Pi only carry logic."
+        },
+        {
+          "id": "pi-power",
+          "say": "Plug the Pi's own USB-C supply into the Pi and let it boot.",
+          "check": "USB-C cable in the Pi's power port",
+          "ask": "What does the label on the Pi's supply say?",
+          "why": "The Pi 4 needs 5 volts rated at least 3 amps."
+        },
+        {
+          "id": "enable-i2c",
+          "say": "Turn on I2C: run sudo raspi-config, then Interface Options, then I2C, and choose Yes.",
+          "check": "not visible to the camera: maker confirms I2C is enabled",
+          "ask": "Why does the Pi need I2C turned on?",
+          "why": "The driver only listens on I2C, at address 0x40."
+        },
+        {
+          "id": "servo-power-on",
+          "say": "Hands clear of the servo horn, then switch on the servo supply.",
+          "check": "hands away from the servo; supply on (maker confirms)",
+          "ask": "Why does the servo supply go on last?",
+          "why": "So the servo can't jump while your hands are on the wires."
+        },
+        {
+          "id": "code",
+          "say": "Type the test on the Pi and run it. Watch the horn.",
+          "check": "horn moves to one end, the middle, the other end, then the middle",
+          "ask": "With a 1 to 2 millisecond range, which pulse gives the middle?",
+          "why": "1.5 milliseconds, halfway."
+        },
+        {
+          "id": "power-down",
+          "say": "Switch off the servo supply first, then shut down the Pi.",
+          "check": "supply off and Pi shut down (maker confirms)",
+          "ask": "Which goes off first, and why?",
+          "why": "Servo first, so it can't move while you unplug things."
+        }
+      ],
+      "setup": [
+        "sudo raspi-config nonint do_i2c 0  (or the raspi-config menu)",
+        "python3 -m venv env --system-site-packages",
+        "source env/bin/activate",
+        "pip3 install adafruit-circuitpython-servokit"
+      ],
+      "code": {
+        "lang": "python",
+        "file": "sweep.py",
+        "lines": [
+          "from adafruit_servokit import ServoKit",
+          "from time import sleep",
+          "kit = ServoKit(channels=16)",
+          "kit.servo[0].set_pulse_width_range(1000, 2000)",
+          "kit.servo[0].actuation_range = 120",
+          "for angle in (0, 60, 120, 60):",
+          "    kit.servo[0].angle = angle",
+          "    sleep(1)"
+        ],
+        "run": "python3 sweep.py (inside the activated env)",
+        "why": "ServoKit defaults to address 0x40 and 50 Hz. Its servo default is 750 to 2250 us over 180 degrees; this narrows it to 1 to 2 ms and labels the MG996R's about 120 degrees. Calibrate on the real servo.",
+        "sources": [
+          "https://learn.adafruit.com/16-channel-pwm-servo-driver/python-circuitpython",
+          "https://github.com/adafruit/Adafruit_CircuitPython_ServoKit/blob/main/adafruit_servokit.py",
+          "https://github.com/adafruit/Adafruit_CircuitPython_Motor/blob/main/adafruit_motor/servo.py",
+          "https://learn.adafruit.com/circuitpython-on-raspberrypi-linux/installing-circuitpython-on-raspberry-pi"
+        ]
+      },
+      "unverified": [
+        "That the MG996R reads the PCA9685's 3.3 V PWM high: no MG996R source states a minimum.",
+        "The setup commands come from Adafruit's Blinka guide and were not run on this Pi.",
+        "Current rating of the board's V+ rail and traces: not in any source."
+      ]
+    },
     "pi4-mg996r-sweep": {
       "title": "Raspberry Pi 4 sweeps an MG996R servo",
       "match": [

@@ -74,3 +74,24 @@ test('watcher ignores a hand, a known part that moved, and the bare spot it left
   // After all that a real new part still gets through.
   assert.ok(run(w, bench([[300, 100, 90, 60], [100, 240, 50, 50]]), seenAt(300, 100), 6));
 });
+
+test('tracking holds a part still while a hand covers it, and two parts never merge', () => {
+  const pi = [200, 120, 110, 70], board = [200, 230, 80, 34];
+  let seen = refine(bench([pi, board]), [{ id: 'raspberry-pi-4', x: 255 / 640, y: 155 / 360, angle: 90 }, { id: 'pca9685', x: 240 / 640, y: 247 / 360, angle: 90 }]).seen;
+  assert.ok(seen[0].measured && seen[1].measured);
+  const before = seen.map((p) => [p.x, p.y, p.w, p.h]);
+  // An arm comes in from the left edge and rests on the Pi: same colour as the part, one big blob.
+  const armed = bench([pi, board, [0, 130, 210, 50]]);
+  for (let i = 0; i < 20; i++) seen = refine(armed, seen).seen;
+  assert.strictEqual(seen[0].measured, false);
+  assert.strictEqual(seen[0].lost, 20);
+  assert.deepStrictEqual([seen[0].x, seen[0].y, seen[0].w, seen[0].h], before[0], 'the Pi kept its last pose and size');
+  assert.ok(seen[1].measured, 'the board beside it is still tracked');
+  // The arm leaves: tracking picks the Pi up again where it is.
+  seen = refine(bench([pi, board]), seen).seen;
+  assert.ok(seen[0].measured && seen[0].lost === undefined);
+  // The board is lifted away: it must not hop onto the Pi next to it.
+  for (let i = 0; i < 20; i++) seen = refine(bench([pi]), seen).seen;
+  assert.strictEqual(seen[1].measured, false);
+  assert.deepStrictEqual([seen[1].x, seen[1].y], [before[1][0], before[1][1]]);
+});

@@ -66,7 +66,10 @@ The flow:
    the frame width and height; angle, the direction its long axis points towards its front end, in degrees clockwise
    from the top of the frame: a Pi or Arduino's front is its USB end, a servo's is the output-shaft end, otherwise the
    connector end), face, which face of the part points up at the camera ("top" = lying the normal way up, "bottom" =
-   upside down, "side" = lying on a long side wall, "end" = standing on an end), and your confidence 0 to 1. List the plan parts you can't see in "missing". If you are unsure what a part is or which
+   upside down, "side" = lying on a long side wall, "end" = standing on an end), and your confidence 0 to 1.
+   List only things someone builds with (boards, motors, sensors, wires, fasteners, batteries, tools). Leave out
+   phones, glasses, earbuds, cups, laptops, their cables and the camera stand: they are not parts.
+   List the plan parts you can't see in "missing". If you are unsure what a part is or which
    way it faces, say so and ask them to turn it toward the camera or confirm (put that in inventory.ask too).
    Use phase "inventory", action "inventory".
 4. build: when the parts are ready, send the build steps for this exact project in plan.steps with phase "build",
@@ -78,7 +81,11 @@ The flow:
    you last spoke about: phase "done", and in three short spoken sentences say what they built, the two ideas they
    now understand that they did not at the start (name them plainly, like why grounds are shared or what the signal
    wire carries; only ideas that really came up), and one thing to try next on their own. No step numbers.
-Use "pause" when they want a break.
+Use "pause" only when the maker clearly asks you for a break.
+You hear the maker through an open microphone in a busy room, as a transcript. When a message is plainly not meant
+for you (other people's conversation, a stray fragment, background talk) and does not answer what you last asked,
+reply with exactly {"say": "", "ignore": true}: say nothing and change nothing. Never pause, restart or switch project
+because of words that were not clearly said to you.
 
 Known part ids: ${libraryParts().join(', ')}. Use these ids when a part matches (mg996r is the common black
 metal-gear hobby servo with a brown, red and orange lead; pca9685 is the 16-channel servo driver board: a long narrow
@@ -90,7 +97,7 @@ is when you can recognise it.
 Reply with exactly one JSON object and nothing else, with "say" first:
 {"say": string, "phase": "plan"|"layout"|"inventory"|"build"|"done",
  "action"?: "camera_on"|"inventory"|"show_step"|"next_step"|"pause",
- "plan"?: {"title": string, "parts": [library id], "steps": [{"id": short-kebab-id, "say": string, "check": what the
+ "plan"?: {"title": short noun phrase for the thing being built, two to five words, lower case except proper names, no verbs (like "servo sweep" or "two-wheel rover"), "parts": [library id], "steps": [{"id": short-kebab-id, "say": string, "check": what the
    camera should see, "scene": {"part": library id, "side"?: "left"|"right"|"front"|"back"|"top"|"bottom",
    "action": "place"|"attach"|"screw"|"plug"|"flip"|"inspect", "shot": "overview"|"close"|"orbit"|"top"}}]},
  "inventory"?: {"seen": [{"id": part id, "label": string, "x": number, "y": number, "w": number, "h": number, "angle": number, "face": "top"|"bottom"|"side"|"end",
@@ -267,6 +274,7 @@ function normalizeStep(s, i) {
 // Returns a clean reply, or null when there is no usable "say".
 function normalizeReply(obj, lastPhase) {
   if (!obj || typeof obj !== 'object') return null;
+  if (obj.ignore === true) return { say: '', phase: lastPhase, ignored: true };   // room chatter: Bob stays quiet
   const say = str(obj.say, 600);
   if (!say) return null;
   const out = { say: spoken(say), phase: PHASES.includes(obj.phase) ? obj.phase : lastPhase };
@@ -373,7 +381,8 @@ function reference() {
   if (!out.length) return '';
   return `[Reference for Bob. The maker did not say this and you never read it out. It is checked against the makers'
 datasheets: use these exact pins, voltages and limits over your own memory. When the recipe fits what the maker wants,
-build plan.steps from it in order, in your own short words, keeping each step's check. Teach from the "Ask" and "Why"
+build plan.steps from it in order, in your own short words, keeping each step's check (plan.title stays your own short
+noun phrase, not the recipe's name). Teach from the "Ask" and "Why"
 lines: ask first, explain after they answer.]\n${out.join('\n\n')}`;
 }
 

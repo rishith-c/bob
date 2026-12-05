@@ -5,7 +5,7 @@
 // refine({ data, width, height }, seen) -> { seen, scale? }
 //   seen[i] gains x, y (0..1 of the frame), angle (degrees clockwise from frame-up, towards the part's front end),
 //   w, h (long and short side as a fraction of the frame WIDTH) and measured: true. A part it can't isolate keeps
-//   its last pose, with measured: false if it had been measured before.
+//   its last pose, with measured: false and lost (ticks since it was last measured) if it had been measured before.
 //   scale = { mmPerFrameWidth, from } when a part of known size is in view: real millimetres across the whole frame.
 
 const GRID = 180;                 // cells along the longer side of a part's search window
@@ -132,13 +132,35 @@ function measure(bmp, part) {
 
 function refine(bmp, seen = []) {
   if (!bmp || !bmp.data || !bmp.width || !bmp.height || !Array.isArray(seen)) return { seen };
-  const out = seen.map((p) => {
-    try {
-      const m = measure(bmp, p);
-      // Trust the measurement only when it stayed near where Claude pointed.
-      if (m && Math.hypot(m.x - p.x, (m.y - p.y) * bmp.height / bmp.width) < 0.12) return { ...p, ...m };
-    } catch { /* keep the last pose */ }
-    return p.measured ? { ...p, measured: false } : p;         // not found this time: the pose is the last known one
+  const aspect = bmp.height / bmp.width;
+  const gap = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) * aspect);       // in frame widths
+  const found = seen.map((p) => {
+    let m = null;
+    try { m = measure(bmp, p); } catch { /* keep the last pose */ }
+    // Trust the measurement only when it stayed near where the part was (or where Claude pointed).
+    if (!m || gap(m, p) >= 0.12) return null;
+    if (p.measured !== undefined && p.w && p.h) {
+      // Tracking: a rigid part keeps its outline. A blob that grew or shrank is a hand over it, or the part's
+      // outline merged with an arm; keep the last pose until it is alone again.
+      if (Math.max(m.w / p.w, p.w / m.w, m.h / p.h, p.h / m.h) > 1.3) return null;
+      // A nearly square outline has a shaky angle: ease it, and ignore changes too small to be a real turn.
+      if (m.h / m.w > 0.87 && Number.isFinite(p.angle)) {
+        const d = ((m.angle - p.angle + 540) % 360) - 180;
+        m.angle = Math.round((p.angle + (Math.abs(d) < 3 ? 0 : 0.3 * d)) * 10) / 10;
+      }
+    }
+    return m;
+  });
+  // Two parts can't be in the same place: when two measurements land on one blob, the part that jumped there loses.
+  for (let i = 0; i < found.length; i++) for (let j = i + 1; j < found.length; j++) {
+    const a = found[i], b = found[j];
+    if (!a || !b || gap(a, b) > 0.5 * Math.min(a.h, b.h)) continue;
+    found[gap(a, seen[i]) > gap(b, seen[j]) ? i : j] = null;
+  }
+  const out = seen.map((p, i) => {
+    if (found[i]) { const { lost, ...rest } = p; return { ...rest, ...found[i] }; }
+    // Not found this time: the pose is the last known one; lost counts the ticks since it was last measured.
+    return p.measured === undefined ? p : { ...p, measured: false, lost: (p.lost || 0) + 1 };
   });
   const ref = out.find((p) => p.measured && KNOWN_MM[p.id]);
   return ref ? { seen: out, scale: { mmPerFrameWidth: Math.round(KNOWN_MM[ref.id] / ref.w), from: ref.id } } : { seen: out };

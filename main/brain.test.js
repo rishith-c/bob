@@ -187,3 +187,9 @@ test('system prompt carries the rules and library ids', () => {
   const sp = brain._internal.systemPrompt();
   for (const s of ['raspberry-pi-5', 'tt-motor', 'Never claim', 'JSON', 'camera_on', 'shorter']) assert.ok(sp.includes(s), s);
 });
+
+test('room chatter: an ignore reply is silent and keeps the phase', () => {
+  const { normalizeReply } = require('./brain')._internal;
+  assert.deepStrictEqual(normalizeReply({ say: '', ignore: true }, 'build'), { say: '', phase: 'build', ignored: true });
+  assert.strictEqual(normalizeReply({ say: '' }, 'build'), null);
+});

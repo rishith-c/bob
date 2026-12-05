@@ -6,7 +6,7 @@ const path = require('path');
 const { factsFor, recipeFor, data, LIMIT } = require('./hardware');
 
 const REQUIRED = ['raspberry-pi-4', 'raspberry-pi-5', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n', 'hc-sr04',
-  'breadboard', 'battery-pack', 'jumper-mm', 'jumper-mf'];
+  'breadboard', 'battery-pack', 'jumper-mm', 'jumper-mf', 'pca9685'];
 
 test('hardware.json is valid JSON with every required part', () => {
   JSON.parse(fs.readFileSync(path.join(__dirname, 'hardware.json'), 'utf8'));
@@ -86,6 +86,23 @@ test('pi4-mg996r: signal on GPIO17 pin 11, shared ground on pin 9, servo never o
   assert.match(r.code.lines.join('\n'), /AngularServo\(17,.*min_pulse_width=1\/1000, max_pulse_width=2\/1000\)/);
 });
 
+test('pi4-pca9685: 3V3 pin 1 to VCC, SDA pin 3, SCL pin 5, GND pin 6, supply in the terminal, servo on channel 0', () => {
+  const r = data.recipes['pi4-pca9685-mg996r-sweep'];
+  const to = (pin) => r.wiring.find((w) => w.from.part === 'raspberry-pi-4' && w.to.part === 'pca9685' && w.to.pin === pin).from;
+  assert.deepEqual([to('VCC').pin, to('VCC').physical], ['3V3', 1]);
+  assert.deepEqual([to('SDA').pin, to('SDA').physical], ['GPIO2', 3]);
+  assert.deepEqual([to('SCL').pin, to('SCL').physical], ['GPIO3', 5]);
+  assert.deepEqual([to('GND').pin, to('GND').physical], ['GND', 6]);
+  const sup = r.wiring.filter((w) => w.from.part === 'servo-supply').map((w) => w.to.pin).sort();
+  assert.deepEqual(sup, ['terminal +', 'terminal -']);
+  const sig = r.wiring.find((w) => w.from.part === 'mg996r' && w.from.pin === 'signal');
+  assert.deepEqual([sig.to.pin, sig.to.channel, sig.wire], ['PWM row', 0, 'orange']);
+  const ends = r.wiring.flatMap((w) => [w.from, w.to]);
+  assert.ok(!ends.some((e) => e.part === 'raspberry-pi-4' && e.pin === '5V'), 'nothing on the Pi 5 V pins');
+  assert.ok(!r.wiring.some((w) => [w.from.pin, w.to.pin].includes('V+') ), 'V+ side pin unused; power via terminal');
+  assert.match(r.code.lines.join('\n'), /ServoKit\(channels=16\)[\s\S]*set_pulse_width_range\(1000, 2000\)/);
+});
+
 test('factsFor gives only the asked parts, each under the limit', () => {
   const txt = factsFor(['raspberry-pi-4', 'mg996r', 'not-a-part']);
   assert.match(txt, /Raspberry Pi 4/);
@@ -100,6 +117,9 @@ test('factsFor gives only the asked parts, each under the limit', () => {
 
 test('recipeFor picks the recipe whose key parts are all present', () => {
   assert.equal(recipeFor(['raspberry-pi-4', 'mg996r']).id, 'pi4-mg996r-sweep');
+  assert.equal(recipeFor(['raspberry-pi-4', 'mg996r', 'pca9685']).id, 'pi4-pca9685-mg996r-sweep');
+  assert.equal(recipeFor(['pca9685', 'jumper-mf', 'mg996r', 'raspberry-pi-4']).id, 'pi4-pca9685-mg996r-sweep');
+  assert.equal(recipeFor(['raspberry-pi-4', 'pca9685']), null);
   assert.equal(recipeFor(['mg996r', 'breadboard', 'raspberry-pi-4', 'jumper-mf']).id, 'pi4-mg996r-sweep');
   assert.equal(recipeFor(['arduino-uno', 'sg90']).id, 'uno-sg90-sweep');
   assert.equal(recipeFor(['raspberry-pi-5', 'l298n', 'tt-motor']).id, 'pi5-l298n-rover');
