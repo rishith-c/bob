@@ -176,13 +176,14 @@ function flush() {
 
 // ---- learning from every build ----
 // Per step of this project: how many builders checked it, how many missed it on the first look, and the slip Bob
-// saw most often. Simulated eyes don't count: a heads-up has to come from real desks.
+// saw most often. Simulated eyes and tools/databricks-check.js rows (eyes 'live-test') don't count: a heads-up has to
+// come from real desks.
 const insightsSql = (table) => `WITH firsts AS (
   SELECT step_id, session, ok FROM ${table}
-  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') NOT IN ('simulated', 'live-test') AND (:project = '' OR project = :project)
 ), slips AS (
   SELECT step_id, seen, count(*) AS n FROM ${table}
-  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') NOT IN ('simulated', 'live-test') AND (:project = '' OR project = :project)
   GROUP BY step_id, seen
 ), top AS (SELECT step_id, max_by(seen, n) AS slip FROM slips GROUP BY step_id)
 SELECT f.step_id, count(DISTINCT f.session) AS makers, count_if(NOT f.ok) AS missed_first, any_value(t.slip) AS slip

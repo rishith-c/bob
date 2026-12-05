@@ -40,7 +40,7 @@ SELECT step_id, any_value(step_say) AS step,
                                'loose or not seated', 'wrong part', 'other')) AS fingerprint,
        count(*) AS times
 FROM workspace.default.bob_assembly_events
-WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated'
+WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') NOT IN ('simulated', 'live-test')
 GROUP BY step_id, fingerprint;
 SELECT * FROM workspace.default.bob_mistake_fingerprints ORDER BY times DESC;
 
@@ -49,10 +49,10 @@ SELECT * FROM workspace.default.bob_mistake_fingerprints ORDER BY times DESC;
 --    Bob gives a one-line heads-up at that step. A step THIS maker got right first time before -> Bob says less.
 WITH firsts AS (
   SELECT step_id, session, ok FROM workspace.default.bob_assembly_events
-  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') <> 'simulated'
+  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') NOT IN ('simulated', 'live-test')
 ), slips AS (
   SELECT step_id, seen, count(*) AS n FROM workspace.default.bob_assembly_events
-  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated' GROUP BY step_id, seen
+  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') NOT IN ('simulated', 'live-test') GROUP BY step_id, seen
 ), top AS (SELECT step_id, max_by(seen, n) AS slip FROM slips GROUP BY step_id)
 SELECT f.step_id, count(DISTINCT f.session) AS builders, count_if(NOT f.ok) AS missed_first, any_value(t.slip) AS usual_slip,
        count(DISTINCT f.session) >= 3 AND count_if(NOT f.ok) / count(DISTINCT f.session) >= 0.4 AS bob_warns

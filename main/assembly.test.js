@@ -159,3 +159,7 @@ test('a read-only SQL token: off for the run, and the warning says what to do', 
     assert.equal(calls.length, 0);
   } finally { console.warn = warn; }
 });
+
+test('heads-ups only count real desks: simulated eyes and live-test rows are filtered in the SQL', () => {
+  assert.match(assembly._internal.insightsSql('t'), /NOT IN \('simulated', 'live-test'\)[\s\S]*NOT IN \('simulated', 'live-test'\)/);
+});
