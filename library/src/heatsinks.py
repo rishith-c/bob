@@ -21,9 +21,6 @@ for name, cx, cy, sx, sy, z0, nf, h in SINKS:
         with Locations(*[(cx - sx / 2 + pitch * (i + 0.5), cy, z0 + pad_t + base + (h - base) / 2) for i in range(nf)]):
             Box(fw, sy, h - base)
         chamfer(hs.edges().filter_by(Axis.Y).group_by(Axis.Z)[-1], fw * 0.18)
-        # the machined cross-cut groove of cheap Pi heat sinks
-        with Locations((cx, cy, z0 + pad_t + base + (h - base) * 0.75)):
-            Box(sx + 1, 0.9, (h - base) * 0.5 + 0.1, mode=Mode.SUBTRACT)
     s = hs.part; s.label = 'hs_' + name
     parts += [s, pad]
 export_step(Compound(children=parts), sys.argv[1])

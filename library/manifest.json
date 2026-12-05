@@ -4,9 +4,9 @@
   "name": "TowerPro MG996R servo",
   "category": "actuator",
   "dims_mm": [
-   106.54,
-   48.14,
-   48.28
+   104.39,
+   42.94,
+   46.18
   ],
   "body_dims_mm": [
    40.7,
@@ -14,17 +14,241 @@
    42.9
   ],
   "file": "parts/mg996r.glb",
-  "bytes": 6075964,
+  "bytes": 3858688,
   "source_url": "build123d model from the MG996R datasheet envelope (library/src/mg996r.py); step.parts has no MG996R (searched MG996R, MG996, TowerPro)",
   "license": "original model, same license as this repo",
-  "frame": "GLB metres, Y up, origin bottom-centre of the whole part incl. the coiled 300 mm lead on the -X side; the servo body is the +X end",
+  "frame": "bob",
   "anchors": {
    "horn": [
-    0.035633,
-    0.048142,
-    0.001249
+    0.034556,
+    0.042943,
+    -0.001249
    ]
   },
-  "thumb": "thumbs/mg996r.png"
+  "thumb": "thumbs/mg996r.png",
+  "units": "m",
+  "version": 2
+ },
+ {
+  "id": "raspberry-pi-4",
+  "name": "Raspberry Pi 4 Model B (with 3 stick-on heat sinks)",
+  "category": "board",
+  "units": "m",
+  "frame": "bob",
+  "version": 1,
+  "dims_mm": [
+   92.86,
+   19.16,
+   58.5
+  ],
+  "file": "parts/raspberry-pi-4.glb",
+  "bytes": 4554220,
+  "source_url": "https://www.step.parts/parts/raspberry_pi_4_model_b (board, USB2 stack, USB-C, audio, CSI/DSI, microSD, chip bodies) + KiCad 3D library https://gitlab.com/kicad/libraries/kicad-packages3D (2x20/2x2 headers, RJ45 RJHSE538X, micro-HDMI Molex 46765, SMD passives, LEDs); heat sinks, board texture and chip markings generated (library/src/build_pi4.py)",
+  "license": "step.parts catalog model (per its source); KiCad 3D models CC-BY-SA 4.0 with KiCad exception; generated parts and textures: repo license",
+  "frame_note": "GLB metres, Y up, origin bottom-centre (bottom = microSD/pin tails under the board); board top at y=0.00355 m; ports on +X, GPIO along -Z edge",
+  "anchors": {
+   "1": [
+    -0.03356,
+    0.01209,
+    -0.02448
+   ],
+   "2": [
+    -0.03356,
+    0.01209,
+    -0.02702
+   ],
+   "3": [
+    -0.03102,
+    0.01209,
+    -0.02448
+   ],
+   "4": [
+    -0.03102,
+    0.01209,
+    -0.02702
+   ],
+   "5": [
+    -0.02848,
+    0.01209,
+    -0.02448
+   ],
+   "6": [
+    -0.02848,
+    0.01209,
+    -0.02702
+   ],
+   "7": [
+    -0.02594,
+    0.01209,
+    -0.02448
+   ],
+   "8": [
+    -0.02594,
+    0.01209,
+    -0.02702
+   ],
+   "9": [
+    -0.0234,
+    0.01209,
+    -0.02448
+   ],
+   "10": [
+    -0.0234,
+    0.01209,
+    -0.02702
+   ],
+   "11": [
+    -0.02086,
+    0.01209,
+    -0.02448
+   ],
+   "12": [
+    -0.02086,
+    0.01209,
+    -0.02702
+   ],
+   "13": [
+    -0.01832,
+    0.01209,
+    -0.02448
+   ],
+   "14": [
+    -0.01832,
+    0.01209,
+    -0.02702
+   ],
+   "15": [
+    -0.01578,
+    0.01209,
+    -0.02448
+   ],
+   "16": [
+    -0.01578,
+    0.01209,
+    -0.02702
+   ],
+   "17": [
+    -0.01324,
+    0.01209,
+    -0.02448
+   ],
+   "18": [
+    -0.01324,
+    0.01209,
+    -0.02702
+   ],
+   "19": [
+    -0.0107,
+    0.01209,
+    -0.02448
+   ],
+   "20": [
+    -0.0107,
+    0.01209,
+    -0.02702
+   ],
+   "21": [
+    -0.00816,
+    0.01209,
+    -0.02448
+   ],
+   "22": [
+    -0.00816,
+    0.01209,
+    -0.02702
+   ],
+   "23": [
+    -0.00562,
+    0.01209,
+    -0.02448
+   ],
+   "24": [
+    -0.00562,
+    0.01209,
+    -0.02702
+   ],
+   "25": [
+    -0.00308,
+    0.01209,
+    -0.02448
+   ],
+   "26": [
+    -0.00308,
+    0.01209,
+    -0.02702
+   ],
+   "27": [
+    -0.00054,
+    0.01209,
+    -0.02448
+   ],
+   "28": [
+    -0.00054,
+    0.01209,
+    -0.02702
+   ],
+   "29": [
+    0.002,
+    0.01209,
+    -0.02448
+   ],
+   "30": [
+    0.002,
+    0.01209,
+    -0.02702
+   ],
+   "31": [
+    0.00454,
+    0.01209,
+    -0.02448
+   ],
+   "32": [
+    0.00454,
+    0.01209,
+    -0.02702
+   ],
+   "33": [
+    0.00708,
+    0.01209,
+    -0.02448
+   ],
+   "34": [
+    0.00708,
+    0.01209,
+    -0.02702
+   ],
+   "35": [
+    0.00962,
+    0.01209,
+    -0.02448
+   ],
+   "36": [
+    0.00962,
+    0.01209,
+    -0.02702
+   ],
+   "37": [
+    0.01216,
+    0.01209,
+    -0.02448
+   ],
+   "38": [
+    0.01216,
+    0.01209,
+    -0.02702
+   ],
+   "39": [
+    0.0147,
+    0.01209,
+    -0.02448
+   ],
+   "40": [
+    0.0147,
+    0.01209,
+    -0.02702
+   ]
+  },
+  "anchor_note": "\"1\"..\"40\" = GPIO pin tips (top of each 0.64 mm square pin); pin 1 = 3V3 at the end away from the USB/Ethernet; ray-cast verified (0.0 mm to the gold pin top)",
+  "thumb": "thumbs/raspberry-pi-4.png"
  }
 ]

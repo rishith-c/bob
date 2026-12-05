@@ -125,15 +125,17 @@ for sx in (-1, 1):
         screws.append(sc.part)
 
 # --- 3-wire lead (brown GND, red V+, orange signal), out of the -X end, bending down and away, into a 3-pin plug
-WD, PITCH = 1.05, 1.1
+WD, PITCH = 1.05, 1.05
 # lead lies on the desk and runs back along the -Y side (as a servo sits on a bench), keeping the part compact
 # ~300 mm lead: out of the strain-relief notch, down to the desk, then a loose flat spiral (as it ships, bundled)
 CX, CY = -L / 2 - 34.0, 0.0
-path_pts = [(-L / 2 - 2.4, 0, Z_BOT + 2.4), (-L / 2 - 6, 0, Z_BOT + 1.2), (-L / 2 - 9.5, 0, 2.0)]
-for i in range(1, 37):
-    a = math.pi * (1 - i / 36.0 * 3.6)                     # 1.8 turns, clockwise from the servo side
-    r_ = 25.0 - 9.0 * i / 36.0
-    path_pts.append((CX + r_ * math.cos(a) * 1.0, CY + r_ * math.sin(a), 0.56 if i > 2 else 0.56 + (3 - i) * 0.4))
+path_pts = [(-L / 2 - 2.4, 0, Z_BOT + 2.4), (-L / 2 - 5.0, 0, Z_BOT + 1.6)]
+for i in range(0, 37):
+    a = -2 * math.pi * 1.8 * i / 36.0                     # 1.8 turns starting on the servo side, spiralling inward
+    r_ = 24.0 - 9.0 * i / 36.0
+    path_pts.append((CX + r_ * math.cos(a), CY + r_ * math.sin(a), 0.56 + max(0.0, 5.2 * (1 - i / 5.0)) ** 1.3))
+import json, os
+json.dump({'path': path_pts, 'wd': 1.05, 'pitch': 1.05}, open(os.path.splitext(sys.argv[1])[0] + '_lead.json', 'w'))
 wires = []
 for k, (cls, dy) in enumerate((('wire_brown', -PITCH), ('wire_red', 0.0), ('wire_orange', PITCH))):
     pp = [(x, y + dy, z) for x, y, z in path_pts]

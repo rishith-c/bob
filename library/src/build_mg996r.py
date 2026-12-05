@@ -31,10 +31,44 @@ def label_uv(P, flip):
     return np.stack([1 - u if flip else u, v], 1)
 for g in groups:   # crease-preserving clustering: keeps 0.03-0.06 mm detail, drops the over-tessellated sweeps
     d = np.linalg.norm(g['P'].max(0) - g['P'].min(0))
-    cell = 0.2 if g['path'][-1].startswith('wire') else min(max(d / 400, 0.012), 0.05)
+    cell = 0.3 if g['path'][-1].startswith('wire') else 0.05 if g['path'][-1] in ('grommet', 'screw') else min(max(d / 400, 0.012), 0.05)
     g['P'], g['N'], g['F'] = M.cluster(g['P'], g['N'], g['F'], cell)
+# the lead: a smooth bonded 3-conductor ribbon generated along the same path as the STEP sweep (cleaner than the
+# tessellated sweep): Catmull-Rom centreline, 16-sided tubes, smooth normals
+def lead_tubes(path, wd, pitch, sides=16, step=0.6):
+    P = np.array(path, float)
+    P = np.vstack([P[0] * 2 - P[1], P, P[-1] * 2 - P[-2]])
+    pts = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        n = max(2, int(np.linalg.norm(p2 - p1) / step))
+        for t in np.linspace(0, 1, n, endpoint=False):
+            pts.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    pts.append(P[-2]); C = np.array(pts)
+    T_ = np.gradient(C, axis=0); T_ /= np.linalg.norm(T_, axis=1, keepdims=True)
+    side = np.cross(T_, [0, 0, 1.0]); side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+    up = np.cross(side, T_)
+    out = []
+    for k, cls in enumerate(('wire_brown', 'wire_red', 'wire_orange')):
+        cen = C + side * (k - 1) * pitch
+        ang = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+        dirs = np.cos(ang)[None, :, None] * side[:, None] + np.sin(ang)[None, :, None] * up[:, None]
+        V = (cen[:, None] + dirs * wd / 2).reshape(-1, 3); Nn = dirs.reshape(-1, 3)
+        m = len(C); F = []
+        for i in range(m - 1):
+            for j in range(sides):
+                a, b = i * sides + j, i * sides + (j + 1) % sides
+                c, d = a + sides, b + sides
+                F += [(a, c, b), (b, c, d)]
+        out.append((cls, V, Nn, np.array(F, np.uint32)))
+    return out
+lead = json.load(open(os.path.splitext(sys.argv[1])[0] + '_lead.json')) if os.path.exists(os.path.splitext(sys.argv[1])[0] + '_lead.json') else None
 prims = []
+if lead:
+    for cls, V, Nn, F in lead_tubes(lead['path'], lead['wd'], lead['pitch']):
+        prims.append((cls, V, Nn, F, None))
 for g in groups:
+    if lead and g['path'][-1].startswith('wire'): continue
     lab = g['path'][-1]
     cls = 'case' if lab.startswith('case') else lab
     uv = M.box_uv(g['P'], g['N'], 6.0) if mats.get(cls, {}).get('uv') else None
