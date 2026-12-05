@@ -576,8 +576,9 @@ function look({ image, step } = {}, { shrink, crop } = {}) {
         if (o2 && str(o2.seen, 600) && typeof o2.confident === 'boolean') o = o2;
       }
       console.log(`eyes: live${close ? ' + zoom' : ''}, ${Date.now() - t0} ms`);
+      // confident with no ask means the step is done, as the eyes prompt says: no default question then
       return { seen: spoken(str(o.seen, 600)), confident: o.confident,
-        ask: spoken(str(o.ask, 300) || 'Can you confirm the part’s orientation?'), ...(zoom ? { zoom } : {}), simulated: false };
+        ask: spoken(str(o.ask, 300) || (o.confident ? '' : 'Can you confirm the part’s orientation?')), ...(zoom ? { zoom } : {}), simulated: false };
     } catch (err) {
       console.warn(`eyes: Claude Code unavailable (${err.message})`);
       if (eyes) { eyes.kill(); eyes = null; }
