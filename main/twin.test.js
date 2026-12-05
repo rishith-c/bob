@@ -5,9 +5,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Private cache dir per run so tests never touch a real cache.
-process.env.TMPDIR = fs.mkdtempSync(path.join(os.tmpdir(), 'twin-test-'));
-const twin = require('./twin');
+// Windows uses TEMP/TMP rather than TMPDIR. Stub the function while twin captures
+// its cache path, so repeated test runs never read or write the app's real cache.
+const testCache = fs.mkdtempSync(path.join(os.tmpdir(), 'twin-test-'));
+const originalTmpdir = os.tmpdir;
+let twin;
+try {
+  os.tmpdir = () => testCache;
+  twin = require('./twin');
+} finally {
+  os.tmpdir = originalTmpdir;
+}
 
 const IMAGE = Buffer.from('not really a jpeg').toString('base64');
 const realFetch = global.fetch;
@@ -29,6 +37,13 @@ test('no keys: simulated sample GLB', () => withEnv({}, async () => {
   assert.match(r.error, /no NVIDIA_API_KEY or HF_TOKEN/);
   assert.ok(r.glb, 'demo/assets/twin-sample.glb should exist');
   assert.strictEqual(Buffer.from(r.glb, 'base64').subarray(0, 4).toString(), 'glTF');
+  const bytes = Buffer.from(r.glb, 'base64');
+  assert.strictEqual(bytes.readUInt32LE(4), 2, 'must be a glTF 2 binary');
+  assert.strictEqual(bytes.readUInt32LE(8), bytes.length, 'GLB length must match the file');
+  const model = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
+  assert.ok(model.meshes.length && model.accessors.length, 'sample needs real mesh geometry');
+  assert.ok(model.buffers.every(b => !b.uri), 'sample must work without external buffer downloads');
+  assert.ok(bytes.length < 5 * 1024 * 1024, 'keep the bundled sample below the repo asset limit');
   assert.strictEqual(typeof r.ms, 'number');
 }));
 
