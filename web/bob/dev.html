@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bob mascot dev</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --fg: #141414; --bg: #fff; --line: #e6e6e6; }
+  body.dark { --fg: #f2f2f2; --bg: #141414; --line: #2a2a2a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: 1fr 300px; min-height: 100vh; }
+  #stage { display: grid; place-items: end center; padding: 160px 40px 60px; }
+  #host { width: 340px; height: 380px; }
+  aside { border-left: 1px solid var(--line); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+  label { display: flex; align-items: center; gap: 8px; }
+  input[type=range] { flex: 1; }
+  #overlay { position: relative; width: 240px; height: 270px; }
+  #overlay img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #overlay img.ref { opacity: 0.5; }
+  small { opacity: 0.6; }
+  body.solo { grid-template-columns: 1fr; }
+  body.solo aside { display: none; }
+  body.solo #stage { padding: 150px 40px 40px; }
+  body.solo #host { width: 420px; height: 470px; }
+</style>
+</head>
+<body>
+<main id="stage"><div id="host"></div></main>
+<aside>
+  <div class="row" id="states"></div>
+  <div class="row"><button id="celebrate">celebrate()</button><button id="theme">dark background</button></div>
+  <label>speakLevel <input id="level" type="range" min="0" max="1" step="0.01" value="0"> <span id="lv">0</span></label>
+  <label><input id="talk" type="checkbox"> fake speech (syllables)</label>
+  <label><input id="follow" type="checkbox" checked> lookAt follows the mouse</label>
+  <div>
+    <div id="overlay"><img src="bob.svg" alt=""><img class="ref" src="../assets/bob-mascot.png" alt=""></div>
+    <small>bob.svg under the PNG at 50%. <span id="iou"></span></small>
+  </div>
+</aside>
+<script type="module">
+  import { createBob } from './bob.js';
+  const bob = createBob(document.getElementById('host'));
+  window.bob = bob;
+  const states = ['idle', 'listening', 'thinking', 'speaking', 'looking', 'unsure', 'happy', 'paused'];
+  const box = document.getElementById('states');
+  const btns = states.map((s) => {
+    const b = document.createElement('button');
+    b.textContent = s;
+    b.onclick = () => { bob.setState(s); btns.forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    box.appendChild(b);
+    return b;
+  });
+  btns[0].setAttribute('aria-pressed', 'true');
+  // ?solo&dark&state=thinking&look=0.5,-0.2&level=0.6&celebrate : a clean frame for screenshots
+  const q = new URLSearchParams(location.search);
+  if (q.has('solo')) document.body.classList.add('solo');
+  if (q.has('dark')) document.body.classList.add('dark');
+  if (q.get('state')) btns[states.indexOf(q.get('state'))]?.click();
+  if (q.get('look')) { document.getElementById('follow').checked = false; const [x, y] = q.get('look').split(',').map(Number); setInterval(() => bob.lookAt(x, y), 200); bob.lookAt(x, y); }
+  if (q.has('celebrate')) setTimeout(() => bob.celebrate(), +q.get('celebrate') || 300);
+  document.getElementById('celebrate').onclick = () => bob.celebrate();
+  document.getElementById('theme').onclick = (e) => {
+    const on = document.body.classList.toggle('dark');
+    e.target.setAttribute('aria-pressed', on);
+  };
+
+  // speakLevel: the slider, or a fake syllable envelope (stand-in for an AnalyserNode on the TTS audio)
+  const level = document.getElementById('level'), lv = document.getElementById('lv'), talk = document.getElementById('talk');
+  let syll = 0, next = 0;
+  (function loop(t) {
+    let v = q.get('level') ? +q.get('level') : +level.value;
+    if (talk.checked) {
+      if (t > next) { syll = t; next = t + 140 + Math.random() * 220; }
+      const u = (t - syll) / (next - syll);
+      v = Math.max(0, Math.sin(Math.PI * u)) * (0.45 + 0.5 * Math.abs(Math.sin(t / 900)));
+      level.value = v.toFixed(2);
+    }
+    lv.textContent = (+v).toFixed(2);
+    bob.speakLevel(v);
+    requestAnimationFrame(loop);
+  })(0);
+
+  // lookAt from the mouse, normalised to the mascot's own position
+  const follow = document.getElementById('follow'), host = document.getElementById('host');
+  addEventListener('pointermove', (e) => {
+    if (!follow.checked) return;
+    const r = host.getBoundingClientRect();
+    const x = (e.clientX - (r.left + r.width / 2)) / (innerWidth / 2);
+    const y = (e.clientY - (r.top + r.height * 0.55)) / (innerHeight / 2);
+    bob.lookAt(x * 1.6, y * 1.6);
+  });
+
+  // silhouette check: rasterise bob.svg and the PNG at the same size, compare alpha masks
+  async function iou() {
+    const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = src; });
+    const [a, b] = await Promise.all([load('bob.svg'), load('../assets/bob-mascot.png')]);
+    const mask = (img) => {
+      const c = new OffscreenCanvas(736, 826), g = c.getContext('2d');
+      g.drawImage(img, 0, 0, 736, 826);
+      return g.getImageData(0, 0, 736, 826).data;
+    };
+    const A = mask(a), B = mask(b);
+    let inter = 0, uni = 0;
+    for (let i = 3; i < A.length; i += 4) { const p = A[i] > 128, q = B[i] > 128; inter += p && q; uni += p || q; }
+    document.getElementById('iou').textContent = `Silhouette IoU ${(inter / uni).toFixed(4)}`;
+    window.silhouetteIoU = inter / uni;
+  }
+  iou();
+
+  // film(fn, ms, every): run fn, snapshot the live SVG every `every` ms for `ms`, then show the frames as one
+  // contact sheet (a single real run, so the motion can be judged frame by frame)
+  window.film = async (fn, ms = 1800, every = 60, cols = 10) => {
+    const svg = document.querySelector('#host svg');
+    const frames = [];
+    const t0 = performance.now();
+    fn?.();
+    await new Promise((res) => {
+      (function grab() {
+        const t = performance.now() - t0;
+        if (frames.length === 0 || t >= frames.length * every) frames.push([t, new XMLSerializer().serializeToString(svg)]);
+        t < ms ? requestAnimationFrame(grab) : res();
+      })();
+    });
+    const W = 130, H = 220, rows = Math.ceil(frames.length / cols);
+    const c = document.createElement('canvas');
+    c.width = W * cols; c.height = H * rows;
+    const g = c.getContext('2d');
+    g.fillStyle = getComputedStyle(document.body).backgroundColor; g.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < frames.length; i++) {
+      const [t, src] = frames[i];
+      const img = new Image();
+      const sized = src.replace('viewBox="-12 -12 760 850"', 'viewBox="-12 -280 760 1130"').replace(/width="[^"]*" height="[^"]*"/, `width="${W}" height="${H - 30}"`);
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sized);
+      await img.decode();
+      g.drawImage(img, (i % cols) * W, Math.floor(i / cols) * H + 22, W, H - 30);
+      g.fillStyle = '#e33'; g.font = '11px sans-serif'; g.fillText(`${Math.round(t)} ms`, (i % cols) * W + 4, Math.floor(i / cols) * H + 12);
+    }
+    let out = document.getElementById('film');
+    if (!out) { out = document.createElement('img'); out.id = 'film'; out.style.cssText = 'position:fixed;inset:0;margin:auto;max-width:100%;max-height:100%;z-index:9;background:inherit'; out.onclick = () => out.remove(); document.body.appendChild(out); }
+    out.src = c.toDataURL();
+    return frames.length;
+  };
+  // ?film=celebrate|unsure|thinking|speaking|listening|look : record one run after 800 ms of idle
+  const scenes = {
+    celebrate: () => bob.celebrate(),
+    unsure: () => bob.setState('unsure'),
+    thinking: () => bob.setState('thinking'),
+    listening: () => bob.setState('listening'),
+    happy: () => bob.setState('happy'),
+    speaking: () => { bob.setState('speaking'); talk.checked = true; },
+    look: () => { bob.setState('looking'); let i = 0; const pts = [[-0.9, 0.4], [0.8, 0.5], [0.2, -0.6]]; const id = setInterval(() => { bob.lookAt(...pts[Math.floor(i++ / 10) % 3]); }, 60); setTimeout(() => clearInterval(id), 2200); },
+  };
+  if (q.get('film')) { follow.checked = false; setTimeout(() => film(scenes[q.get('film')], +q.get('ms') || 1800, +q.get('every') || 60, 10), 800); }
+</script>
+</body>
+</html>
