@@ -29,7 +29,7 @@ async function page(options = {}) {
   const context = vm.createContext({
     setTimeout: options.setTimeout,
     Worker: options.Worker,
-    VideoFrame: class { close() {} },
+    VideoFrame: options.VideoFrame || class { close() {} },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     document: {
       body: element(),
@@ -429,4 +429,60 @@ test('late new-part recognition cannot add parts after the maker pauses', async 
   await pending;
   assert.equal(app.run('lastSeen.length'), 1);
   assert.equal(app.placements.length, 0);
+});
+
+
+test('late camera permission cannot replace a sample bench or turn the camera back on', async () => {
+  for (const action of ['showSampleBench()', 'stopCamera()']) {
+    let acquire;
+    const app = await page({ devices: { getUserMedia: () => new Promise(resolve => { acquire = resolve; }) } });
+    const pending = app.run('toggleCamera()');
+    app.run(action);
+    acquire(app.stream);
+    await pending;
+    assert.equal(app.run('stream'), null);
+    assert.equal(app.track.readyState, 'ended');
+    assert.equal(app.elements.get('cam-toggle').disabled, false);
+    if (action === 'showSampleBench()') assert.equal(app.elements.get('live').dataset.visionSource, 'sample');
+  }
+});
+
+test('late permission rejection preserves the maker’s sample choice', async () => {
+  let reject;
+  const app = await page({ devices: { getUserMedia: () => new Promise((_, fail) => { reject = fail; }) } });
+  const pending = app.run('toggleCamera()');
+  app.run('showSampleBench()');
+  reject({ name: 'NotAllowedError' });
+  await pending;
+  assert.match(app.elements.get('camera-status').textContent, /Sample workbench/);
+  assert.equal(app.run('cameraIssue'), null);
+});
+
+test('worker cleanup exceptions and unreadable messages release tracking for retry', async () => {
+  const pool = workers();
+  const app = await page({ Worker: pool.Worker, VideoFrame: class { close() { throw Error('detached'); } } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+  const pending = app.run('trackTick()');
+  pool.instances[0].onmessageerror();
+  await pending;
+  assert.equal(app.run('trackBusy'), false);
+  assert.equal(pool.instances[0].terminated, true);
+  const retry = app.run('trackTick()');
+  pool.instances[1].onmessage({ data: { seen: [{id:'recovered-part'}] } });
+  await retry;
+  assert.equal(app.run('lastSeen[0].id'), 'recovered-part');
+});
+
+test('automatic camera checks request maker confirmation without advancing or calling the brain', async () => {
+  let calls = 0;
+  const app = await page({ ask: async () => { calls++; }, look: async () => ({ seen: 'Both bracket holes are visible.', confident: true, simulated: false }) });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 2; stopSpeaking(); render()');
+  const instruction = app.elements.get('step').textContent;
+  await app.run('autoCheck()');
+  assert.equal(app.run('i'), 2);
+  assert.equal(calls, 0);
+  assert.match(app.elements.get('seen').textContent, /Choose Next/);
+  assert.equal(app.elements.get('step').textContent, instruction);
 });

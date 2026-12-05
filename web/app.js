@@ -319,18 +319,23 @@ async function startCamera() {
     stopCamera('Camera unavailable. You can still use Look in Demo mode.');
     return;
   }
+  const request = ++cameraRevision;
   let acquired;
   try {
     const id = $('cam-pick').value;
     acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
       ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 3840 }, height: { ideal: 2160 },
     } });
+    if (request !== cameraRevision) {
+      acquired.getTracks().forEach((t) => t.stop());
+      return;
+    }
     stream = acquired;
     sampleBench = false;
     cameraIssue = null;
-    cameraRevision++;
     $('camera').srcObject = stream;
     await $('camera').play();
+    if (request !== cameraRevision || stream !== acquired) return;
     const track = stream.getVideoTracks()[0];
     track.onended = () => { if (stream === acquired) stopCamera('Camera disconnected. Reconnect it and turn Camera on.'); };
     track.onmute = () => {
@@ -341,6 +346,7 @@ async function startCamera() {
     render();
   } catch (e) {
     if (acquired) acquired.getTracks().forEach((t) => t.stop());
+    if (request !== cameraRevision) return;
     cameraIssue = e.name;
     const message = {
       NotAllowedError: 'Camera permission denied. Allow Bob in system camera settings and try again.',
@@ -939,12 +945,15 @@ function grab(v, width, seen) {                       // poses refined in track-
   const frame = new VideoFrame(v, { timestamp: 0 });  // wraps the current picture: no pixel read on the page
   return new Promise((done, reject) => {
     const worker = trackWorker;
+    let settled = false;
     const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
       cancel(timer);
-      worker.onmessage = worker.onerror = null;
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
       if (error) {
-        frame.close?.();
-        worker.terminate();
+        try { frame.close?.(); } catch { /* already transferred or closed */ }
+        try { worker.terminate(); } catch { /* already terminated */ }
         if (trackWorker === worker) trackWorker = null;
         reject(error);
       } else done(result);
@@ -952,6 +961,7 @@ function grab(v, width, seen) {                       // poses refined in track-
     const timer = later(() => finish(new Error('Tracking worker timed out')), 3000);
     worker.onmessage = e => finish(null, e.data);
     worker.onerror = () => finish(new Error('Tracking worker failed'));
+    worker.onmessageerror = () => finish(new Error('Unreadable tracking result'));
     try { worker.postMessage({ frame, width, seen }, [frame]); }
     catch { finish(new Error('Could not transfer the camera frame')); }
   });
@@ -981,7 +991,7 @@ async function trackTick() {
 }
 function trackReset() { trackingRevision++; trackWorker?.postMessage({ reset: true }); }
 // Hands-free checking: when the maker's hands leave the bench during a build step, Bob looks by himself. If the
-// step is plainly done he says what he saw and moves on; if not he keeps quiet (pressing Next still asks out loud).
+// check is clear he asks the maker to confirm; the current step stays until the maker chooses Next.
 let autoBusy = false;
 async function autoCheck() {
   const step = steps[i];
@@ -991,7 +1001,9 @@ async function autoCheck() {
     const r = await lookAtWorkbench();
     if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated || !r.confident || r.ask) return;
     window.bobMascot?.react?.('nod');
-    await talk(`(Bob's eyes checked this step through the camera by themselves and saw: ${r.seen}) That step is done, next step.`, true);
+    const confirmation = 'Does that match your build? Choose Next when you are ready.';
+    $('seen').textContent = [r.seen, confirmation].join(' ');
+    speak(confirmation);                             // keep the instruction in the main caption
   } catch { /* the maker can still press Next */ } finally { autoBusy = false; }
 }
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
