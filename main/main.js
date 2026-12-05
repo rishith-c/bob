@@ -53,6 +53,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:ask', (e, req) => brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } }));
   ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); });
   brain.warm();
+  // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.
+  voice.warm([
+    'Hi, I am Bob. What are we building today?',
+    'What are we building today?',
+    'That is the whole chassis. Check every screw yourself before you connect the battery.',
+    ...(() => { try { return require('../demo/steps.json').map((s) => s.say); } catch { return []; } })(),
+  ]).then((n) => n && console.log(`voice: ${n} lines ready`));
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

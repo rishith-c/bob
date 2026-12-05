@@ -154,3 +154,31 @@ test('shared keys via GitHub: with no team token, the laptop GitHub login is sen
   assert.equal(req.init.headers['x-bob-github'], 'gho_test_only');
   assert.equal(req.init.headers['x-bob-token'], undefined);
 });
+
+test('spoken: markdown, links, code and emoji are not read aloud; long replies stop at a sentence', () => {
+  assert.equal(voice.spoken('**Plug** the `red` wire into [pin 9](https://x.io) 🔌'), 'Plug the red wire into pin 9');
+  assert.equal(voice.spoken('Steps:\n- First one.\n2. Second one.\n```js\ncode()\n```'), 'Steps: First one. Second one.');
+  const long = 'This is one sentence. '.repeat(120);
+  const out = voice.spoken(long);
+  assert.ok(out.length <= 1800 && out.endsWith('.'));
+});
+
+test('speak: sends the cleaned text, so the caption can keep its markdown', async () => {
+  let body;
+  global.fetch = async (_u, init) => { body = JSON.parse(init.body); return ok(mp3); };
+  await voice.speak({ text: 'Use the **M3** screw.' });
+  assert.equal(body.text, 'Use the M3 screw.');
+});
+
+test('warm: fetches each line once, and a line asked for meanwhile shares that request', async () => {
+  let calls = 0;
+  global.fetch = async () => { calls++; await new Promise((r) => setTimeout(r, 20)); return ok(mp3); };
+  const warming = voice.warm(['Hi.', 'Next.', 'Hi.']);
+  const hi = await voice.speak({ text: 'Hi.' });
+  assert.equal(await warming, 2);
+  assert.equal(hi.simulated, false);
+  assert.equal(calls, 2);
+  assert.equal((await voice.speak({ text: 'Next.' })).cached, true);
+  delete process.env.ELEVENLABS_API_KEY;
+  assert.equal(await voice.warm(['x']), 0);                  // no voice: nothing to warm, no network
+});

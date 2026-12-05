@@ -140,9 +140,39 @@ async function listenDirect(bytes, mime) {
   return { text: null, simulated: true, error: lastError };
 }
 
-async function speak({ text, slow = false } = {}) {
-  text = typeof text === 'string' ? text.trim() : '';
-  if (!live() || !text) return { audio: null, simulated: true };
+// What the brain writes for the screen isn't always good to say aloud: markdown marks, links, code ticks and emoji
+// get read out or mangled. This turns a reply into plain speech and keeps it under the TTS limit (2000 characters),
+// cutting at a sentence end. The caption on screen keeps the original text.
+const MAX_SPOKEN = 1800;
+function spoken(text) {
+  let t = String(text ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')                          // code blocks are for the screen
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')                   // [label](url) -> label
+    .replace(/https?:\/\/\S+/g, ' ')                           // bare links
+    .replace(/[*_`#>~|]+/g, ' ')                               // markdown marks
+    .replace(/^\s*(?:[-+•]|\d+[.)])\s+/gm, '')                 // list bullets and numbers
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')   // emoji
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (t.length > MAX_SPOKEN) {
+    const cut = t.slice(0, MAX_SPOKEN);
+    const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+    t = end > MAX_SPOKEN / 2 ? cut.slice(0, end + 1) : cut;
+  }
+  return t;
+}
+
+// The same line asked for twice at once (say, the greeting while warm() is fetching it) shares one request.
+const inflight = new Map();
+function speak({ text, slow = false } = {}) {
+  text = spoken(text);
+  if (!live() || !text) return Promise.resolve({ audio: null, simulated: true });
+  const key = (slow ? 's|' : 'n|') + text;
+  if (!inflight.has(key)) inflight.set(key, speakOnce(text, slow).finally(() => inflight.delete(key)));
+  return inflight.get(key);
+}
+
+async function speakOnce(text, slow) {
   let sharedError;
   if (shared()) {
     const key = `shared|${slow ? 's' : 'n'}|${text}`;
@@ -182,4 +212,20 @@ async function listen({ audio, mime = 'audio/webm' } = {}) {
   return { text: null, simulated: true, error: sharedError };
 }
 
-module.exports = { speak, listen, live, _reset: () => { cache.clear(); dead.clear(); } };
+// Says lines ahead of time into the clip cache, two at a time, so the first time Bob reads a known line it plays at
+// once. Quiet: a failure only means that line is fetched when it's needed. Returns how many clips are ready.
+async function warm(lines = [], { slow = false } = {}) {
+  if (!live()) return 0;
+  const todo = unique(lines.map(spoken));
+  let ready = 0;
+  const worker = async () => {
+    for (let line; (line = todo.shift()) !== undefined;) {
+      const r = await speak({ text: line, slow }).catch(() => null);
+      if (r?.audio) ready++;
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return ready;
+}
+
+module.exports = { speak, listen, live, warm, spoken, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };
