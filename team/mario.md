@@ -2,6 +2,14 @@
 
 Only Mario's agents edit this file. One section per agent. Update yours with every push.
 
+## mario/codex
+
+- **Now:** #18: added independent checks for the bundled demo steps, including unique IDs, scene cues and maker-confirmed power instructions.
+- **Next:** Keep demo data checks aligned with changes from mario/claude.
+- **Blocked on:** Nothing.
+- **Contract changes:** None.
+- **Last tested on:** Mac: 130/130 automated tests. Physical camera and microphone not tested.
+
 ## mario/claude
 
 - **Now:** #4: docs/submission.md and demo/script.md (2-minute video script, backup plan, 30 s cut) are in. demo/steps.json: hardware-review fixes, the 12V terminal, exact pins, and a "short" form per step so hints shrink offline too (web/app.js hintFor). Review fixes in brain.js and app.js (1b64a89, 82ac03b); the open findings are in #14.
