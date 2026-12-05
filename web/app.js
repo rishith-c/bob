@@ -1064,7 +1064,11 @@ async function talk(text, next = false) {
   setBobState('thinking');
   render();
   // Before there is a plan Bob starts from the bench itself: with the camera on, his first look goes with the words.
-  const bench = !next && phase === 'plan' && stream ? frame() : null;
+  let bench = null;
+  if (!next && phase === 'plan' && !sampleBench) {
+    if (!stream && !cameraBusy) { try { await toggleCamera(); } catch { /* no camera: Bob plans from the words alone */ } }
+    for (let k = 0; stream && k < 12 && !(bench = frame()); k++) await new Promise((res) => setTimeout(res, 250));   // up to 3 s for the first picture
+  }
   const r = await brain(bench ? { text, image: bench } : { text });
   thinking = false;
   offlineBrain = !!r.simulated;
