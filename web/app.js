@@ -1063,7 +1063,9 @@ async function talk(text, next = false) {
   $('seen').textContent = next ? '' : `\u201C${text}\u201D`;   // the maker's words stay on screen while Bob thinks
   setBobState('thinking');
   render();
-  const r = await brain({ text });
+  // Before there is a plan Bob starts from the bench itself: with the camera on, his first look goes with the words.
+  const bench = !next && phase === 'plan' && stream ? frame() : null;
+  const r = await brain(bench ? { text, image: bench } : { text });
   thinking = false;
   offlineBrain = !!r.simulated;
   if (paused) { render(); return; }                   // paused while Bob thought: drop the late reply
@@ -1522,5 +1524,5 @@ if (typeof MutationObserver === 'function') {
   demoSteps = steps = loadedSteps;
   $('step').textContent = steps[0].say;
   render();
-  say('Hi, I’m Bob. What are we building today?');
+  say('Hi, I’m Bob. Put your parts on the table and say “let’s make something”.');
 })();
