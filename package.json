@@ -8,6 +8,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "dist:mac": "electron-builder --mac --dir"
   },
   "devDependencies": {
