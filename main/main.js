@@ -1,6 +1,6 @@
 // Electron main process: runs on macOS (the app we ship) and Windows (where we develop).
 // API keys live here only, read from .env. The page in web/ never sees them.
-const { app, BrowserWindow, ipcMain, nativeTheme, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, session, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -10,13 +10,36 @@ try {
   if (e.code !== 'ENOENT') console.error('Could not read .env (save it as UTF-8):', e.message);
 }
 // VISION_API_KEY is the Google Gemini key used by main/vision.js.
-const status = { vision: !!process.env.VISION_API_KEY, voice: require('./voice').live() };
+const brainLive = require('./brain').available(); // Claude Code on the user's subscription sees too
+const status = { vision: brainLive || !!process.env.VISION_API_KEY, voice: require('./voice').live() };
 console.log(`bob: vision ${status.vision ? 'live' : 'simulated'}, voice ${status.voice ? 'live' : 'simulated'}`);
 
 const vision = require('./vision');
 const voice = require('./voice');
 const twin = require('./twin');
 const brain = require('./brain'); // brain lane: the user's local Claude Code
+
+// Image helpers for Bob's eyes: send Claude a shrunk whole frame, then a full-resolution crop of the spot that matters.
+const frames = {
+  shrink(b64, max) {
+    const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+    const { width, height } = img.getSize();
+    const s = max / Math.max(width, height);
+    if (!width || s >= 1) return b64;
+    return img.resize({ width: Math.round(width * s), height: Math.round(height * s), quality: 'best' }).toJPEG(85).toString('base64');
+  },
+  crop(b64, box) {
+    const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+    const { width, height } = img.getSize();
+    if (!width) return null;
+    const pad = 0.25; // keep some context around the spot
+    const x0 = Math.max(0, box.x - box.w * pad), y0 = Math.max(0, box.y - box.h * pad);
+    const x1 = Math.min(1, box.x + box.w * (1 + pad)), y1 = Math.min(1, box.y + box.h * (1 + pad));
+    const rect = { x: Math.round(x0 * width), y: Math.round(y0 * height),
+      width: Math.max(16, Math.round((x1 - x0) * width)), height: Math.max(16, Math.round((y1 - y0) * height)) };
+    return frames.shrink(img.crop(rect).toJPEG(92).toString('base64'), 1568);
+  },
+};
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -46,7 +69,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:steps', () =>
     JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'steps.json'), 'utf8')));
   ipcMain.handle('bob:status', () => status);
-  ipcMain.handle('bob:look', (_e, req) => vision.look(req));
+  ipcMain.handle('bob:look', async (_e, req) => (await brain.look(req, frames)) || vision.look(req));
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
   ipcMain.handle('bob:listen', (_e, req) => voice.listen(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
