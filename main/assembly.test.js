@@ -145,3 +145,17 @@ test('the note to the brain keeps every word and ends in one period', () => {
   assembly.reset();
   assert.match(assembly.brief([{ id: 'ch0', say: 'Servo on channel 0.' }]), /let them do it\.$/);
 });
+
+test('a read-only SQL token: off for the run, and the warning says what to do', async () => {
+  const warn = console.warn, said = [];
+  console.warn = (m) => said.push(m);
+  global.fetch = async () => new Response(JSON.stringify({ status: { state: 'FAILED', error: { message: '[OP_NOT_SUPPORTED_READ_ONLY] CreateTable' } } }), { status: 200 });
+  try {
+    assembly.check({ step: STEP }, { seen: 'x', confident: true });
+    assert.equal(await assembly.flush(), 0);
+    assert.match(said.join('\n'), /read-only SQL: make one with full SQL access/);
+    calls = []; global.fetch = async () => { calls.push(1); return new Response('{}'); };
+    assert.equal(await assembly.flush(), 0);
+    assert.equal(calls.length, 0);
+  } finally { console.warn = warn; }
+});

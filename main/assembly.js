@@ -156,14 +156,18 @@ async function send(rows) {
   await res.json().catch(() => ({}));
 }
 
+// Errors that won't fix themselves this run: no rights, no function, no secrets, offline, or a read-only token.
+const stopFor = (msg) => /\b(401|403|404|503)\b|PERMISSION|not set|no databricks|offline|READ_ONLY/i.test(msg);
+// A read-only SQL token reads fine and fails on the first write, with an error that doesn't say what to do.
+const why = (msg) => (/READ_ONLY/i.test(msg) ? 'the Databricks token is read-only SQL: make one with full SQL access and set DATABRICKS_TOKEN again' : msg.slice(0, 160));
+
 function flush() {
   if (sending) return sending;
   if (!queue.length || !remote()) return Promise.resolve(0);
   const rows = queue.slice(0, BATCH);
   sending = send(rows).then(() => { queue = queue.slice(rows.length); return rows.length; }, (e) => {
     const msg = String(e.message || e);
-    // no rights, no function deployed, no secrets yet: stop for this run
-    if (/\b(401|403|404|503)\b|PERMISSION|not set|no databricks/i.test(msg)) { off = true; console.warn(`assembly: Databricks off for this run (${msg.slice(0, 160)}); rows stay in the local log`); }
+    if (stopFor(msg)) { off = true; console.warn(`assembly: Databricks off for this run (${why(msg)}); rows stay in the local log`); }
     else console.warn(`assembly: will retry (${msg.slice(0, 160)})`);
     return 0;
   }).finally(() => { sending = null; });
@@ -207,7 +211,7 @@ function insights(waitMs = 0) {
   if (!asking && (crowdFor !== project || Date.now() - crowdAt > 60000)) {
     const proj = project;
     asking = fetchCrowd(proj).then((c) => { crowd = c; crowdFor = proj; crowdAt = Date.now(); return c; }, (e) => {
-      if (/\b(401|403|404|503)\b|PERMISSION|not set|no databricks|offline/i.test(String(e.message))) off = true;
+      if (stopFor(String(e.message))) { off = true; console.warn(`assembly: no insights this run (${why(String(e.message))})`); }
       return crowd;
     }).finally(() => { asking = null; });
   }
