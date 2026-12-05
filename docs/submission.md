@@ -32,7 +32,11 @@ the build; Bob is the second pair of eyes.
 
 ## How it helps people think and learn
 
-- **You need it less over time.** Hints get shorter as you get steps right.
+- **You need it less over time.** Hints get shorter as you get steps right, and it carries across builds: a step you
+  got right first time last build is short from the start, and one that tripped you up gets "take it slowly".
+- **It learns where people really slip, not where it guesses they might.** Every step check is a row in Databricks.
+  Where 3+ builders tried a step and 40%+ missed it on the first look, Bob adds one line with the slip his camera saw
+  most ("Usually the jumper is on pin 5"). Everywhere else he stays quiet.
 - **It explains instead of doing.** Bob asks you to confirm anything the camera can't prove, and steps carry a short
   "why" (wire with the power off, so a slipped wire can't short the battery).
 - **Your hands do the work.** Bob guides; the build, and the judgement on safety, stay with the maker.
@@ -51,6 +55,10 @@ the build; Bob is the second pair of eyes.
 - **3D twin:** three.js with HDRI lighting, PBR materials, ambient occlusion, depth of field and progressive path tracing.
   Fourteen parts are CAD models of real hardware built in `library/`: Raspberry Pi 4 and 5, Arduino Uno, PCA9685,
   L298N, MG996R and SG90 servos, TT motor, 65 mm wheel, HC-SR04, breadboard, jumper, standoff and chassis plate.
+- **Databricks:** one row per step check (passed or not, attempt, time on step, what Bob saw), written through a
+  Supabase function with every value bound as a SQL parameter. Before a build Bob reads back per-step miss rates for the
+  heads-ups. Databricks AI Functions sort the mistakes into kinds (`ai_classify`) and suggest clearer step wording
+  (`ai_query`). Opt-in per laptop, no camera frames or the maker's words stored, a random id per build.
 - **Works offline:** every piece has a labelled demo path (scripted brain, sample frame, bundled parts), so the whole
   flow runs with no keys and no network.
 
@@ -64,11 +72,11 @@ the build; Bob is the second pair of eyes.
 ## What's next
 
 - More part libraries and recipes beyond Raspberry Pi, servo drivers and motor drivers.
-- Hints that adapt per maker across sessions.
+- A Databricks dashboard on the shared table, and Genie for "which step do beginners miss most?".
 
 ## Team
 
-Rishith (app, 3D twin, Mac testing), Aarav (vision), Varun (voice), Mario (demo and submission).
+Rishith (app, 3D twin, Mac testing), Aarav (vision), Varun (voice, Databricks), Mario (demo and submission).
 
 ## Links
 
