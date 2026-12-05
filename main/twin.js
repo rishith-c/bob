@@ -148,7 +148,13 @@ async function build({ image } = {}) {
         if (typeof glb !== 'string' || !validGlb(Buffer.from(glb, 'base64'))) throw new Error('invalid GLB');
         try {
           fs.mkdirSync(CACHE_DIR, { recursive: true });
-          fs.writeFileSync(cached, Buffer.from(glb, 'base64'));
+          const temp = `${cached}.${crypto.randomBytes(8).toString('hex')}.tmp`;
+          try {
+            fs.writeFileSync(temp, Buffer.from(glb, 'base64'));
+            fs.renameSync(temp, cached);
+          } finally {
+            try { fs.unlinkSync(temp); } catch {}
+          }
           fs.writeFileSync(`${cached}.src`, source);
         } catch {}
         return done({ glb, source, simulated: false });

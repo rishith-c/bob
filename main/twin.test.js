@@ -250,6 +250,19 @@ test('a truncated cached GLB is replaced by a successful provider result', () =>
   assert.deepStrictEqual(fs.readFileSync(cached), VALID_GLB);
 }));
 
+test('cache publication failure does not discard a successful provider model or leave temp files', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const image = Buffer.from('rename-failure-frame').toString('base64');
+  const rename = fs.renameSync;
+  try {
+    fs.renameSync = () => { throw new Error('rename failed'); };
+    global.fetch = async () => Response.json({ artifacts: [{ base64: VALID_GLB.toString('base64'), finishReason: 'SUCCESS' }] });
+    const r = await twin.build({ image });
+    assert.strictEqual(r.source, 'nvidia');
+    assert.strictEqual(r.simulated, false);
+    assert.ok(!fs.readdirSync(path.join(testCache, 'bob-twin')).some(name => name.endsWith('.tmp')));
+  } finally { fs.renameSync = rename; }
+}));
+
 test('a provider response with invalid GLB bytes falls back to the sample', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
   global.fetch = async () => Response.json({ artifacts: [{ base64: Buffer.from('not a model').toString('base64'), finishReason: 'SUCCESS' }] });
   const r = await twin.build({ image: Buffer.from('invalid-glb-frame').toString('base64') });
