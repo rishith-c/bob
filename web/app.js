@@ -876,8 +876,9 @@ async function brain(req) {
   if (sampleBuild) return scripted(req);             // an explicit demo never waits for a model login
   if (window.bob.ask) {
     if (benchNotes.length && req.text) { req = { ...req, text: `${benchNotes.join(' ')} ${req.text}` }; benchNotes = []; }
-    try { const r = await window.bob.ask(req); if (r && typeof r.say === 'string') return r; } catch { /* fall back to the script */ }
+    try { const r = await window.bob.ask(req); if (r && typeof r.say === 'string') { if (r.simulated) $('mode').textContent = 'Demo mode: scripted Bob'; return r; } } catch { /* fall back to the script */ }
   }
+  $('mode').textContent = 'Demo mode: scripted Bob';   // never say Live while Bob reads the script
   return scripted(req);
 }
 
