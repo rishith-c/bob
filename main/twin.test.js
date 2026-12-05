@@ -18,6 +18,7 @@ try {
 }
 
 const IMAGE = Buffer.from('not really a jpeg').toString('base64');
+const VALID_GLB = fs.readFileSync(path.join(__dirname, '..', 'demo', 'assets', 'twin-sample.glb'));
 const realFetch = global.fetch;
 function withEnv(env, fn) {
   const keep = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY, HF_TOKEN: process.env.HF_TOKEN, BOB_OFFLINE: process.env.BOB_OFFLINE };
@@ -64,7 +65,7 @@ test('offline mode does not contact a 3D provider even when keys are configured'
 }));
 
 test('live success is cached by image sha1', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
-  const glb = Buffer.from('glTF-fake-model').toString('base64');
+  const glb = VALID_GLB.toString('base64');
   let calls = 0;
   global.fetch = async (url, opts) => {
     calls++;
@@ -135,7 +136,7 @@ test('unreadable cached model retries the provider and still falls back if it fa
   const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
   const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
   fs.mkdirSync(path.dirname(cached), { recursive: true });
-  fs.writeFileSync(cached, 'cached model');
+  fs.writeFileSync(cached, VALID_GLB);
   const readFile = fs.readFileSync;
   let calls = 0;
   try {
@@ -160,7 +161,7 @@ test('unreadable cache metadata does not discard a readable cached model', () =>
   const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
   const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
   fs.mkdirSync(path.dirname(cached), { recursive: true });
-  fs.writeFileSync(cached, 'cached model');
+  fs.writeFileSync(cached, VALID_GLB);
   fs.writeFileSync(`${cached}.src`, 'nvidia');
   const readFile = fs.readFileSync;
   try {
@@ -171,7 +172,7 @@ test('unreadable cache metadata does not discard a readable cached model', () =>
     global.fetch = () => { throw new Error('must not call the network'); };
     const r = await twin.build({ image });
     assert.strictEqual(r.simulated, false);
-    assert.strictEqual(r.glb, Buffer.from('cached model').toString('base64'));
+    assert.strictEqual(r.glb, VALID_GLB.toString('base64'));
   } finally { fs.readFileSync = readFile; }
 }));
 
@@ -187,6 +188,13 @@ test('an empty cached model is retried instead of returned as a successful twin'
   assert.strictEqual(calls, 1);
   assert.strictEqual(r.simulated, true);
   assert.ok(r.glb);
+}));
+
+test('a provider response with invalid GLB bytes falls back to the sample', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  global.fetch = async () => Response.json({ artifacts: [{ base64: Buffer.from('not a model').toString('base64'), finishReason: 'SUCCESS' }] });
+  const r = await twin.build({ image: Buffer.from('invalid-glb-frame').toString('base64') });
+  assert.strictEqual(r.simulated, true);
+  assert.match(r.error, /invalid GLB/);
 }));
 
 test('timeout after 120 s falls back to simulated', (t) => withEnv({ HF_TOKEN: 'test-token' }, async () => {

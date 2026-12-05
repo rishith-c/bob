@@ -11,6 +11,11 @@ const SAMPLE_GLB = path.join(__dirname, '..', 'demo', 'assets', 'twin-sample.glb
 const CACHE_DIR = path.join(os.tmpdir(), 'bob-twin');
 const TIMEOUT_MS = 120000;
 
+function validGlb(bytes) {
+  return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'glTF' &&
+    bytes.readUInt32LE(4) === 2 && bytes.readUInt32LE(8) === bytes.length;
+}
+
 // NVIDIA hosted TRELLIS. Request/response format from
 // https://docs.api.nvidia.com/nim/reference/microsoft-trellis-infer
 //   POST https://ai.api.nvidia.com/v1/genai/microsoft/trellis
@@ -119,8 +124,9 @@ async function build({ image } = {}) {
   const cached = path.join(CACHE_DIR, `${key}.glb`);
   try {
     if (fs.existsSync(cached)) {
-      const glb = fs.readFileSync(cached).toString('base64');
-      if (!glb) throw new Error('empty cached model');
+      const bytes = fs.readFileSync(cached);
+      if (!validGlb(bytes)) throw new Error('invalid cached model');
+      const glb = bytes.toString('base64');
       let meta = 'cache';
       try { if (fs.existsSync(`${cached}.src`)) meta = fs.readFileSync(`${cached}.src`, 'utf8'); } catch {}
       return done({ glb, source: `cache:${meta}`, simulated: false });
@@ -135,6 +141,7 @@ async function build({ image } = {}) {
       if (!run) continue;
       try {
         const glb = await run();
+        if (typeof glb !== 'string' || !validGlb(Buffer.from(glb, 'base64'))) throw new Error('invalid GLB');
         try {
           fs.mkdirSync(CACHE_DIR, { recursive: true });
           fs.writeFileSync(cached, Buffer.from(glb, 'base64'));
