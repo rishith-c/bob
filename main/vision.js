@@ -75,7 +75,7 @@ Return seen, confident, and ask as JSON.` },
       return demo(stepId, 'unreadable vision response');
     }
     return { seen: result.seen.trim(), confident: result.confident,
-      ask: result.ask.trim() || 'Can you confirm the part’s orientation?', simulated: false };
+      ask: result.ask.trim() || (result.confident ? '' : 'Can you confirm the part’s orientation?'), simulated: false };
   } catch {
     // Provider errors can contain credentials or image data; never send them to the page.
     return demo(stepId, 'vision unavailable or timed out');

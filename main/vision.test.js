@@ -69,6 +69,8 @@ test('vision boundary and failure handling', async (t) => {
     const result = await look({ image, step: require('../demo/steps.json').find(s => s.id === 'bracket') });
     assert.equal(result.simulated, false);
     assert.equal(result.confident, confident);
-    assert.match(result.ask, /confirm/);
+    // Confident + empty ask means the check is done; only an unsure look asks the maker.
+    if (confident) assert.equal(result.ask, '');
+    else assert.match(result.ask, /confirm/);
   }
 });
