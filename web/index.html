@@ -64,11 +64,17 @@
     <h1 id="line" class="line" aria-live="polite"></h1>
     <h1 id="step" class="line" aria-live="polite"></h1>
     <p id="seen" class="seen"></p>
+    <!-- A step with a program: Bob wrote it, the maker reads it here and presses Upload (or Copy for a Pi). -->
+    <div id="code-card" class="code-card" hidden>
+      <div class="code-head"><span id="code-file"></span><span id="code-board"></span></div>
+      <pre id="code-source" tabindex="0" aria-label="The program for this step"></pre>
+    </div>
     <div class="actions">
       <button id="primary-action" class="btn primary"></button>
       <button id="vision-demo-start" type="button" class="btn">Try sample build</button>
       <button id="repeat" class="btn build-only">Repeat</button>
       <button id="look" class="btn build-only">Look</button>
+      <button id="code-run" class="btn primary build-only" hidden>Upload to Arduino</button>
       <button id="next" class="btn primary build-only">Next</button>
     </div>
   </section>

@@ -421,7 +421,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   function cadStep(t) { // ease the camera toward the goal; orbit inertia after a flick
     const dt = Math.min(0.05, Math.max(0, (t - (cad.t || t)) / 1000)); cad.t = t;
-    if (!drag && (Math.abs(cad.vyaw) > 1e-5 || Math.abs(cad.vpitch) > 1e-5)) { cadOrbit(cad.vyaw, cad.vpitch); const f = Math.exp(-dt / 0.18); cad.vyaw *= f; cad.vpitch *= f; }
+    if (!drag && (Math.abs(cad.vyaw) > 1e-5 || Math.abs(cad.vpitch) > 1e-5)) { cadOrbit(cad.vyaw, cad.vpitch); const f = Math.exp(-dt / 0.12); cad.vyaw *= f; cad.vpitch *= f; }
     const k = 1 - Math.exp(-dt / cad.tau); cad.pos.lerp(cad.goalPos, k); cad.tgt.lerp(cad.goalTgt, k);
     const d = cad.pos.distanceTo(cad.tgt), near = THREE.MathUtils.clamp(d * 0.02, 0.0015, 0.01);
     if (Math.abs(camera.near - near) > near * 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
@@ -430,7 +430,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('pointerdown', (e) => {
-    const h = hitAt(e.clientX, e.clientY);
+    const h = hitAt(e.clientX, e.clientY); cad.vyaw = cad.vpitch = 0;
     drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId, pan: e.button === 2 || e.button === 1 || e.shiftKey, took: false, pivot: h.p };
     el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
   });
@@ -438,9 +438,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
     if (!drag.took) { if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return; drag.took = true; cadTake(); cad.pivot.copy(drag.pivot); }
     if (drag.pan) cadPan(dx, dy);
-    else { cad.vyaw = -dx * 0.006; cad.vpitch = dy * 0.005; cadOrbit(cad.vyaw, cad.vpitch); cad.tau = 0.07; }
+    else { const yaw = -dx * 0.006, pitch = dy * 0.005; cadOrbit(yaw, pitch); cad.tau = 0.07; drag.vyaw = THREE.MathUtils.clamp(yaw, -0.02, 0.02); drag.vpitch = THREE.MathUtils.clamp(pitch, -0.015, 0.015); drag.tm = performance.now(); } // a flick keeps a little spin
   });
-  el.addEventListener('pointerup', (e) => { const click = drag && !drag.took; drag = null; el.style.cursor = 'grab'; if (click) pick(e); });
+  el.addEventListener('pointerup', (e) => { const click = drag && !drag.took; if (drag?.tm && performance.now() - drag.tm < 60) { cad.vyaw = drag.vyaw; cad.vpitch = drag.vpitch; } drag = null; el.style.cursor = 'grab'; if (click) pick(e); });
   el.addEventListener('pointercancel', () => { drag = null; el.style.cursor = 'grab'; });
   el.addEventListener('wheel', (e) => {
     e.preventDefault(); cadTake();
@@ -523,12 +523,47 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const shown = [...parts.values()].filter((o) => o.visible && o.userData.hd), b = new THREE.Box3();
       if (photoHeld()) return photoShot(null);
       shown.forEach((o) => b.expandByObject(o));
-      const aim = b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3()).setY(0.01), span = b.isEmpty() ? 0.2 : Math.max(0.12, b.getSize(new THREE.Vector3()).length());
-      return { aim, r: Math.max(0.26, span * 1.9), polar: 48 * deg, az: -14 * deg, fov: 26, drift: 1, orbit: { rate: 0.01, max: 4 * deg, t0: now() } }; // drift settles in ~15 s, then the frame is still and costs nothing
+      if (b.isEmpty()) return { aim: new THREE.Vector3(), r: 0.5, polar: 48 * deg, az: -14 * deg, fov: 26, drift: 1, wide: true };
+      return { ...fitShot(b, 48 * deg, -14 * deg, 26), drift: 1, wide: true, orbit: { rate: 0.01, max: 2 * deg, t0: now() } }; // the parts large and centred in the clear area, from the maker's seat
     },
     build: () => SHOTS.inventory(),
     done: () => !(parts.get('plate')?.visible && parts.get('plate').userData.hd) ? finishedShot() : ({ aim: ASM.clone().add(new THREE.Vector3(0, 0.02, -0.01)), r: 0.42, polar: 58 * deg, az: 30 * deg, fov: 26, drift: 0.6, orbit: { rate: 0.05, max: 14 * deg, t0: now() } }),
   };
+  // The clear part of the frame, where nothing of Bob's interface sits: the middle 70% of the width and the top 62% of
+  // the height (the caption, buttons and dock fill the bottom; the camera card the top right corner).
+  const SAFE = { x0: -0.7, x1: 0.7, y0: -0.2, y1: 0.84 }; // NDC: y up; 8%..60% from the top
+  const fitCam = new THREE.PerspectiveCamera(26, 1, 0.01, 12), _fc = new THREE.Vector3();
+  function boxNdc(b, cam) { // the box's 8 corners on screen: their NDC bounds
+    const o = { x0: 9, x1: -9, y0: 9, y1: -9 };
+    for (let i = 0; i < 8; i++) { _fc.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(cam); o.x0 = Math.min(o.x0, _fc.x); o.x1 = Math.max(o.x1, _fc.x); o.y0 = Math.min(o.y0, _fc.y); o.y1 = Math.max(o.y1, _fc.y); }
+    return o;
+  }
+  function placeFit(aim, r, polar, az) { fitCam.position.set(Math.sin(polar) * Math.sin(az), Math.cos(polar), Math.sin(polar) * Math.cos(az)).multiplyScalar(r).add(aim); fitCam.lookAt(aim); fitCam.updateMatrixWorld(); }
+  // A shot from the maker's seat that holds the box inside the clear area with a margin, centred in it.
+  function fitShot(box, polar, az, fov) {
+    fitCam.fov = fov; fitCam.aspect = size.w / Math.max(1, size.h); fitCam.updateProjectionMatrix();
+    const seatAz = az + viewer.target, aim = box.getCenter(new THREE.Vector3()).setY(0.01), m = 0.88; // fill 88% of the clear area
+    const cx = (SAFE.x0 + SAFE.x1) / 2, cy = (SAFE.y0 + SAFE.y1) / 2, hw = ((SAFE.x1 - SAFE.x0) / 2) * m, hh = ((SAFE.y1 - SAFE.y0) / 2) * m;
+    let r = 0.5;
+    for (let it = 0; it < 4; it++) {
+      let lo = 0.08, hi = 3;
+      for (let k = 0; k < 24; k++) { r = (lo + hi) / 2; placeFit(aim, r, polar, seatAz); const n = boxNdc(box, fitCam); if (n.x1 - n.x0 > 2 * hw || n.y1 - n.y0 > 2 * hh) lo = r; else hi = r; }
+      r = hi; placeFit(aim, r, polar, seatAz); const n = boxNdc(box, fitCam), ox = (n.x0 + n.x1) / 2 - cx, oy = (n.y0 + n.y1) / 2 - cy;
+      const h = r * Math.tan((fov * deg) / 2); // move the aim so the box's middle lands in the clear area's middle
+      const right = new THREE.Vector3().setFromMatrixColumn(fitCam.matrixWorld, 0).setY(0).normalize(), fwd = new THREE.Vector3(-Math.sin(seatAz), 0, -Math.cos(seatAz));
+      aim.addScaledVector(right, ox * h * fitCam.aspect).addScaledVector(fwd, oy * h / Math.cos(polar));
+    }
+    return { aim, r, polar, az, fov };
+  }
+  // Once the tracked parts come to rest, and only when the step's wide shot is on and the maker is not driving: if a
+  // part sits outside the clear area, ease the shot (0.6 s) so all of them are inside it.
+  function reframeIfNeeded() {
+    if (cad.on || move || !baseShot?.wide || drag) return;
+    const b = new THREE.Box3(); [...parts.values()].filter((o) => o.visible && o.userData.hd).forEach((o) => b.union(bodyBox(o))); if (b.isEmpty()) return;
+    camera.updateMatrixWorld(); const n = boxNdc(b, camera);
+    if (n.x0 >= SAFE.x0 && n.x1 <= SAFE.x1 && n.y0 >= SAFE.y0 && n.y1 <= SAFE.y1) return;
+    shoot(SHOTS.inventory(), 0.6, { stagger: 0.05 });
+  }
   function finishedShot() { // the finished twin fills the frame: every drawn part, a slow orbit that comes to rest
     const shown = [...parts.values()].filter((o) => o.visible && o.userData.hd), b = new THREE.Box3();
     shown.forEach((o) => b.union(bodyBox(o)));
@@ -1147,7 +1182,14 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       }
       if (s.measured === false) continue; // lost for now: it keeps its last pose, never fades or hides
       if (!L.tq.equals(m.qface)) { L.tq = m.qface.clone(); } // turned over: the face eases too
-      L.tp.copy(m.p); L.tyaw = m.yaw; L.rest = false;
+      // The tracker samples at ~15 Hz: keep the measured pose and its velocity, and let the spring chase the pose
+      // carried forward to now (at most half a sample ahead), so a moving part rides on its real one, never a beat
+      // behind and never stepping. Sub-millimetre noise on a still part is ignored (dead-band).
+      const tNow = now(), mp = (L.mp ||= L.tp.clone()), dts = (tNow - (L.ts || 0)) / 1000;
+      let dyw = m.yaw - L.tyaw; dyw = Math.atan2(Math.sin(dyw), Math.cos(dyw));
+      if (m.p.distanceTo(mp) < 0.0006 && Math.abs(dyw) < 0.008 && L.tq.equals(m.qface)) { L.tv?.set(0, 0, 0); L.ts = tNow; continue; }
+      L.tv ||= new THREE.Vector3(); if (dts > 0.02 && dts < 0.3) L.tv.copy(m.p).sub(mp).divideScalar(dts).setY(0); else L.tv.set(0, 0, 0);
+      mp.copy(m.p); L.ts = tNow; L.tp.copy(m.p); L.tyaw = m.yaw; L.rest = false;
       if (L.hold && o.position.distanceTo(m.p) < 0.012) releaseHold(o); // the maker did what the hand showed
     }
     apart([...used]);
@@ -1610,6 +1652,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const handBusy = hands ? hands.update() : false; if (handBusy) { stepCarry(); handFade(); }
     const ropeBusy = stepRopes(dt);
     const active = tweens.size > 0 || handBusy || ropeBusy, springing = stepSprings(dt);
+    if (wasSpringing && !springing) reframeIfNeeded(); wasSpringing = springing; // the bench changed and came to rest
     if (ptOn && (active || move)) stopPT();
     if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
     const mi = macroTarget * 0.012; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
@@ -1619,17 +1662,42 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (!dirty && !active && !springing && !moved && !move && t - lastDraw < 1000) { perf.prev = 0; return; }
     renderer.shadowMap.needsUpdate = shadowDirty; shadowDirty = false; // one shadow-casting light, redrawn only when a part moved
     if (labelAt) { const v = labelAt.clone().project(camera); label.style.left = `${(v.x * 0.5 + 0.5) * size.w}px`; label.style.top = `${(-v.y * 0.5 + 0.5) * size.h}px`; }
-    const c0 = performance.now(); finish.render(); const cpu = performance.now() - c0;
+    const c0 = performance.now(); const veiled = veil(); finish.render(); for (const o of veiled) o.visible = true; const cpu = performance.now() - c0;
     if (perf.prev) { perf.log.push([t - perf.prev, cpu]); if (perf.log.length > 1200) perf.log.shift(); }
     perf.prev = t; lastDraw = t; dirty = Math.max(0, dirty - 1);
   }
+  // Nothing may stand between the lens and what a close-up is showing: a part whose body crosses the line from the
+  // camera to the subject (and does not hold the subject) is left out of that frame. Only for close views.
+  const _seg = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+  function veil() {
+    const aim = cad.on ? cad.tgt : W.aim, dist = camera.position.distanceTo(aim), out = [];
+    if (dist > 0.4) return out;
+    for (const [o, f] of partFrames) {
+      if (!o.visible || !o.parent) continue;
+      _a.copy(camera.position).applyMatrix4(f.inv); _b.copy(aim).applyMatrix4(f.inv);
+      const B = f.body, pad = 0.004;
+      if (_b.x > B.min.x - pad && _b.x < B.max.x + pad && _b.y > B.min.y - pad && _b.y < B.max.y + pad && _b.z > B.min.z - pad && _b.z < B.max.z + pad) continue; // it holds the subject
+      _b.lerp(_a, 0.02 / Math.max(0.02, dist)); // stop 2 cm short of the subject
+      let t0 = 0, t1 = 1; _seg.copy(_b).sub(_a);
+      for (const k of ['x', 'y', 'z']) {
+        const d = _seg[k], lo = B.min[k] - _a[k], hi = B.max[k] - _a[k];
+        if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) { t0 = 2; break; } continue; }
+        let u = lo / d, v = hi / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) break;
+      }
+      if (t0 <= t1 && t0 <= 1) { o.visible = false; out.push(o); }
+    }
+    return out;
+  }
+  let wasSpringing = false;
   function stepSprings(dt) { // live tracking: each part eases to its measured pose on a critically damped spring
-    let any = false; const w = 40; // rad/s: within 1 mm of a 20 mm move in about 120 ms, no overshoot
+    let any = false; const w = 55; // rad/s: a still part settles in about 0.12 s, no overshoot
+    const tNow = now();
     // The exact solution of the critically damped spring over dt (not an Euler step): stable at any frame time, and a
     // step from rest never overshoots, so a part that moved 2 px glides there and stops.
     const e = Math.exp(-w * dt), sp = (x0, v0) => { const c = v0 + w * x0; return [(x0 + c * dt) * e, (v0 - w * c * dt) * e]; };
     for (const o of parts.values()) {
       const L = o.userData.live; if (!L || L.rest || L.hold) continue;
+      if (L.mp && L.tv) { const ahead = Math.min(0.033, Math.max(0, (tNow - L.ts) / 1000)); L.tp.copy(L.mp).addScaledVector(L.tv, ahead); if (ahead >= 0.033) L.tv.multiplyScalar(0.9); } // carried forward between samples
       for (const k of ['x', 'y', 'z']) { const [x, v] = sp(o.position[k] - L.tp[k], L.v[k]); o.position[k] = L.tp[k] + x; L.v[k] = v; }
       let dy = L.tyaw - L.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       { const [x, v] = sp(-dy, L.vyaw); L.yaw = L.tyaw + x; L.vyaw = v; }
@@ -1657,6 +1725,6 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   return {
     ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, resetView, tour, setTheme, resize, dispose, available, setViewer,
     get phase() { return phase; },
-    debug: { ropes, ropeState: ROPE_STATE, scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
+    debug: { ropes, ropeState: ROPE_STATE, veil, scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
   };
 }

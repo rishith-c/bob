@@ -193,3 +193,20 @@ test('room chatter: an ignore reply is silent and keeps the phase', () => {
   assert.deepStrictEqual(normalizeReply({ say: '', ignore: true }, 'build'), { say: '', phase: 'build', ignored: true });
   assert.strictEqual(normalizeReply({ say: '' }, 'build'), null);
 });
+
+test('a step keeps the program Bob wrote, and a reply keeps a view or seat request; anything malformed is dropped', () => {
+  const { normalizeReply } = require('./brain')._internal;
+  const code = { board: 'arduino:avr:uno', file: 'sweep.ino', source: '#include <Servo.h>\r\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() {}\n', explain: 'It sweeps the horn.  Line three says which pin.' };
+  const step = (c) => normalizeReply({ say: 'Go.', phase: 'build', plan: { title: 'servo sweep', parts: [], steps: [{ id: 'upload', say: 'Plug in the Arduino, then press Upload.', check: 'program uploaded (maker confirms)', scene: { part: 'arduino-uno', action: 'plug', shot: 'close' }, code: c }] } }, 'plan').plan.steps[0];
+  const kept = step(code).code;
+  assert.strictEqual(kept.board, 'arduino:avr:uno');
+  assert.strictEqual(kept.language, 'arduino');
+  assert.strictEqual(kept.source, '#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() {}');   // newlines kept, CRLF folded
+  assert.strictEqual(step({ ...code, board: 'raspberry-pi', file: 'sweep.py' }).code.language, 'python');
+  for (const bad of [{ ...code, board: 'esp32:esp32:esp32' }, { ...code, file: '../x.ino' }, { ...code, source: 'x'.repeat(6001) }, { ...code, source: '' }, 'code'])
+    assert.strictEqual(step(bad).code, undefined);
+  assert.strictEqual(normalizeReply({ say: 'Here.', view: 'pca9685:SDA' }, 'build').view, 'pca9685:SDA');
+  assert.strictEqual(normalizeReply({ say: 'Here.', view: 'reset', seat: 'left' }, 'build').seat, 'left');
+  assert.strictEqual(normalizeReply({ say: 'Here.', view: 'look at; this', seat: 'north' }, 'build').view, undefined);
+  assert.strictEqual(normalizeReply({ say: 'Here.', seat: 'north' }, 'build').seat, undefined);
+});

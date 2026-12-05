@@ -316,7 +316,7 @@ function surface(bmp) {
   for (let k = 0; k < n; k++) if (label[k] === best) { cols[k % gw]++; rows[(k / gw) | 0]++; }
   const span = (a) => { const m = Math.max(...a) / 2; let lo = 0, hi = a.length - 1; while (a[lo] < m) lo++; while (a[hi] < m) hi--; return [lo, hi + 1]; };
   const [x0, x1] = span(cols), [y0, y1] = span(rows);
-  return { x0: x0 / gw, y0: y0 / gh, x1: x1 / gw, y1: y1 / gh };
+  return { x0: x0 / gw, y0: y0 / gh, x1: x1 / gw, y1: y1 / gh, c: col.map(Math.round) };   // c: the table's own colour, in the bitmap's channel order
 }
 
 // watcher(): spots a new thing put on the bench after the inventory, with no AI. It keeps a coarse picture of the

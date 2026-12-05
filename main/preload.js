@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('bob', {
   ask: (req) => ipcRenderer.invoke('bob:ask', req),             // { text?, image?: base64 jpeg } -> { say, phase, action?, plan?, inventory?, simulated, ms }
   track: (req) => ipcRenderer.invoke('bob:track', req),         // { data: RGBA bytes, width, height, seen } -> { seen, scale? } exact x, y, angle; no AI, call it a few times a second
   spot: (req) => ipcRenderer.invoke('bob:spot', req),           // { image, box, mmPerFrameWidth? } -> { part, say } | { part: null }: name a new thing on the bench
+  boards: () => ipcRenderer.invoke('bob:boards'),               // -> [{ port, fqbn, name }]: boards on USB, as arduino-cli sees them
+  flash: (req) => ipcRenderer.invoke('bob:flash', req),         // { board, file, source } -> { ok, port?, board?, reason?, line?, log }: compile and upload a step's program
   onSay: (cb) => ipcRenderer.on('bob:say', (_e, say) => cb(say)), // fires with the reply's "say" as soon as it streams in, before ask() resolves
   reset: () => ipcRenderer.invoke('bob:reset'),                 // new conversation with Bob's brain
 });

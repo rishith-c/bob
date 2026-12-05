@@ -20,6 +20,7 @@ const twin = require('./twin');
 const brain = require('./brain'); // brain lane: the user's local Claude Code
 const pose = require('./pose');   // exact part position and angle from the camera pixels
 const assembly = require('./assembly'); // voice lane (#17): one row per step check, for Databricks
+const flash = require('./flash'); // the maker presses Upload: Bob's sketch goes onto their Arduino with arduino-cli
 
 // Image helpers for Bob's eyes: send Claude a shrunk whole frame, then a full-resolution crop of the spot that matters.
 const frames = {
@@ -114,7 +115,10 @@ app.whenReady().then(async () => {
           }
           Object.assign(r.inventory, pose.refine(bmp, seen));
           const mat = pose.surface(bmp);                                // the real mat's outline: the twin's mat takes its size and place
-          if (mat && r.inventory.scale) r.inventory.scale.surface = mat;
+          if (mat && r.inventory.scale) {
+            const { c, ...outline } = mat;                              // toBitmap is BGRA: the twin gets the table's colour as RGB
+            r.inventory.scale.surface = { ...outline, rgb: [c[2], c[1], c[0]] };
+          }
         }
       } catch (err) { console.warn('pose: could not measure the frame:', err.message); }
     }
@@ -148,6 +152,9 @@ app.whenReady().then(async () => {
       return { part: pose.refine(bmp, [{ ...m, ...what }]).seen[0], say };
     } catch (err) { console.warn('spot:', err.message); return { part: null }; }
   });
+  // Upload the program Bob wrote for a step. Only ever called from the Upload button the maker pressed.
+  ipcMain.handle('bob:boards', () => flash.boards());
+  ipcMain.handle('bob:flash', (_e, req) => flash.flash(req));
   ipcMain.handle('bob:reset', () => { assembly.reset(); brain.reset(); brain.warm(); agent.reset(); if (!brain.available()) agent.warm(); });
   brain.warm();
   if (!brain.available()) agent.warm();         // voice lane: the ElevenLabs brain, connected before the first question

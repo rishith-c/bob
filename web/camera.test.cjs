@@ -51,6 +51,7 @@ async function page(options = {}) {
       look: options.look || (async () => ({ seen: 'Demo mode: sample bracket.', ask: 'Can you show the holes?', simulated: true })),
       ask: options.ask,
       spot: options.spot,
+      flash: options.flash,
     } },
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
@@ -581,4 +582,50 @@ test('queued Next during hands-free checking cannot advance after camera change 
     assert.equal(app.run('i'), 2);
     assert.equal(app.run('nextAfterAuto'), false);
   }
+});
+
+test('a program step: the card shows Bob\u2019s sketch, the maker presses Upload, and only a real upload passes the step', async () => {
+  const code = { board: 'arduino:avr:uno', language: 'arduino', file: 'sweep.ino', source: '#include <Servo.h>\nServo s;', explain: 'It sweeps the horn.' };
+  const results = [{ ok: false, reason: 'no-board', log: '' }, { ok: false, reason: 'compile', line: 'Line 2: expected a semicolon', log: '' }, { ok: true, port: '/dev/cu.usbmodem1', log: '' }];
+  const sent = [];
+  let asked = 0;
+  const app = await page({ setTimeout, ask: async () => { asked++; return { say: '', phase: 'build', simulated: true }; },
+    flash: async (req) => { sent.push(req); return results.shift(); } });
+  app.run(`steps = [{ id: 'wire', say: 'Wire it.', check: 'wired', scene: {} }, { id: 'upload', say: 'Plug the Arduino in, then press Upload.', check: 'program uploaded (maker confirms)', scene: {}, code: ${JSON.stringify(code)} }, { id: 'power', say: 'Power on.', check: 'on', scene: {} }]; setPhase("build"); i = 0; showStep()`);
+  assert.equal(app.elements.get('code-card').hidden, true);            // no program on this step: no card, no button
+  assert.equal(app.elements.get('code-run').hidden, true);
+  await app.run('runCode()');
+  assert.equal(sent.length, 0);
+  app.run('i = 1; showStep()');
+  assert.equal(app.elements.get('code-card').hidden, false);
+  assert.equal(app.elements.get('code-source').textContent, code.source);
+  assert.equal(app.elements.get('code-run').textContent, 'Upload to Arduino');
+  assert.equal(app.elements.get('seen').textContent, 'It sweeps the horn.');
+  assert.equal(app.run('makerConfirms(steps[1])'), true);              // the camera never checks a program step
+  await app.run('runCode()');                                          // nothing on USB
+  assert.equal(JSON.stringify(sent[0]), JSON.stringify({ board: code.board, file: code.file, source: code.source }));
+  assert.match(app.elements.get('seen').textContent, /Plug the Arduino into this computer/);
+  assert.equal(app.run('i'), 1);
+  await app.run('runCode()');                                          // it does not compile: Bob says the line, the step stays
+  assert.match(app.elements.get('seen').textContent, /did not compile\. Line 2: expected a semicolon/);
+  assert.equal(app.run('i'), 1);
+  assert.equal(asked, 0);
+  await app.run('runCode()');                                          // a real upload: the step passes by itself
+  assert.equal(asked, 1);                                              // "done, next step" went to the brain
+  assert.equal(app.run('flashing'), null);
+  app.run('paused = true');
+  await app.run('runCode()');                                          // paused: the button does nothing
+  assert.equal(sent.length, 3);
+});
+
+test('a reply with a view moves the twin\u2019s camera and leaves the step alone; a seat turns the twin', async () => {
+  const app = await page({});
+  app.run('window.calls = []; window.bobTwin.focus = (v) => window.calls.push(["focus", v]); window.bobTwin.resetView = () => window.calls.push(["reset"]); window.bobTwin.setViewer = (d) => window.calls.push(["viewer", d])');
+  app.run('setPhase("build"); i = 2; stopSpeaking(); render()');
+  await app.run('apply({ say: "Here is the SDA pin.", phase: "build", action: "next_step", view: "pca9685:SDA" })');
+  assert.equal(app.run('i'), 2);                                       // a view never advances the build
+  await app.run('apply({ say: "The whole bench.", phase: "done", view: "reset", seat: "left" })');
+  assert.equal(app.run('phase'), 'build');
+  assert.equal(app.run('seat'), 'left');
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(window.calls)')), [['focus', 'pca9685:SDA'], ['viewer', 90], ['reset']]);
 });

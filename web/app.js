@@ -495,7 +495,7 @@ async function lookAtWorkbench() {
       $('seen').textContent = ask;
       return { seen: '', confident: false, ask };
     }
-    const r = await lookWithDeadline({ image, step });
+    const r = await lookWithDeadline({ image, step, ...(seat ? { seat } : {}) });
     if (paused || thinking) return;                 // pausing must stop late captions and speech
     if (steps[i] !== step || phase !== currentPhase || request !== lookRevision || revision !== cameraRevision) {
       $('seen').textContent = 'The step or camera changed. Press Look for a fresh observation.';
@@ -872,6 +872,7 @@ function render() {
   cls($('guide'), 'thinking', thinking);
   for (const id of ['repeat', 'look', 'next', 'primary-action']) $(id).disabled = paused || thinking;
   if (lookBusy) $('look').disabled = $('next').disabled = true;
+  renderCode();
   $('next').textContent = checkingNext ? 'Checking…'
     : stepOverride && stepOverride.step === steps[i] && stepOverride.revision === cameraRevision ? 'Continue anyway' : 'Next';
   $('next').title = $('next').textContent === 'Continue anyway' ? 'Continue without visual confirmation'
@@ -966,6 +967,7 @@ async function brain(req) {
   if (sampleBuild) return scripted(req);             // an explicit demo never waits for a model login
   if (window.bob.ask) {
     if (benchNotes.length && req.text) { req = { ...req, text: `${benchNotes.join(' ')} ${req.text}` }; benchNotes = []; }
+    if (seat && !seatTold && req.text) { req = { ...req, text: `${seatNote()} ${req.text}` }; seatTold = true; }
     try { const r = await window.bob.ask(req); if (r && typeof r.say === 'string') { if (r.simulated) $('mode').textContent = 'Demo mode: scripted Bob'; return r; } } catch { /* fall back to the script */ }
   }
   $('mode').textContent = 'Demo mode: scripted Bob';   // never say Live while Bob reads the script
@@ -973,7 +975,68 @@ async function brain(req) {
 }
 
 let talkingNext = false, offlineBrain = false;     // offlineBrain: the last reply came from the offline script
+// Seat calibration: "my hand is on the top left of the table". Bob finds the hand in the camera picture; the corner
+// the maker named against the corner the camera sees it in gives the side of the table the maker sits at. From then
+// on the twin is seen from that seat and Bob's directions are the maker's left, right, near and far.
+let seat = null, seatTold = true, calibrating = false;
+const SEATS = ['bottom', 'left', 'top', 'right'];       // quarter turns clockwise: the picture edge the maker sits at
+function cornerIn(t) {                                  // 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; -1 none
+  const m = /\b(top|upper|far|back|bottom|lower|near|front)[\s-]*(left|right)\b/i.exec(t || '');
+  if (!m) return -1;
+  const top = /top|upper|far|back/i.test(m[1]), left = /left/i.test(m[2]);
+  return top ? (left ? 0 : 1) : (left ? 3 : 2);
+}
+// A part the tracker already follows works as well as a hand: "the Pi is at the top left". No look needed.
+const PART_WORDS = [[/\b(raspberry|pi)\b/i, /raspberry-pi/], [/\bservo\b/i, /mg996r|sg90|servo/], [/\b(driver|pca)\b/i, /pca9685|l298n/],
+  [/\b(lcd|screen|display)\b/i, /lcd/], [/\b(arduino|uno)\b/i, /arduino/], [/\bbreadboard\b/i, /breadboard/]];
+function partNamed(text) {
+  const hit = PART_WORDS.find(([word]) => word.test(text || ''));
+  return hit ? (lastSeen || []).find((p) => hit[1].test(p.id) && p.measured && !(p.lost > 0)) || null : null;
+}
+function cornerOf(p) {                                  // which quarter of the table (the mat's outline, else the picture) a point is in
+  const m = trackScale?.surface, cx = m ? (m.x0 + m.x1) / 2 : 0.5, cy = m ? (m.y0 + m.y1) / 2 : 0.5;
+  return p.y < cy ? (p.x < cx ? 0 : 1) : (p.x < cx ? 3 : 2);
+}
+const wantsCalibration = (text) => cornerIn(text) >= 0 && (/\bhand\b/i.test(text || '') || !!partNamed(text));
+function seatFrom(at, mine) {
+  const turns = (at - mine + 4) % 4;
+  seat = SEATS[turns]; seatTold = false;
+  window.bobTwin?.setViewer?.(turns * 90);             // the twin is seen from the maker's seat
+  return 'Got it. I\u2019m looking at the bench from your side now.';
+}
+async function calibrateSeat(text) {
+  if (calibrating || lookBusy || paused) return;
+  const mine = cornerIn(text);
+  $('seen').textContent = `\u201C${text}\u201D`;
+  const part = !/\bhand\b/i.test(text) && partNamed(text);
+  if (part) { const say = seatFrom(cornerOf(part), mine); $('seen').textContent = say; voice(say); render(); return; }
+  if (!stream) { voice('Turn the camera on first, then tell me again.'); return; }
+  calibrating = lookBusy = true;
+  stopSpeaking();
+  setBobState('looking');
+  voice('Okay. Hold your hand still there.');
+  render();
+  const source = stream;
+  let say = 'I can\u2019t see your hand. Lay it flat on the corner and tell me again.';
+  try {
+    await new Promise((done) => setTimeout(done, 2600));
+    const image = source === stream && frame();
+    const r = image && await window.bob.look({ image, step: { id: 'calibrate', say: 'The maker laid one hand flat on a corner of the table.',
+      check: 'Find the hand. In "seen" write only the corner of the picture nearest its fingertips: top-left, top-right, bottom-left or bottom-right. Confident if a hand is in the picture. No question.' } });
+    const at = r && !r.simulated ? cornerIn(r.seen) : -1;
+    if (at >= 0 && source === stream) say = seatFrom(at, mine);
+  } catch { /* the line below asks again */ } finally {
+    calibrating = lookBusy = false;
+    $('seen').textContent = say;
+    setBobState(seat ? 'idle' : 'unsure');
+    voice(say);
+    render();
+  }
+}
+const seatNote = () => `(Bob's eyes: the maker sits at the ${seat} edge of the camera picture. Give every direction from the maker's seat: their left, their right, toward them, away from them. Never mention the camera or the picture.)`;
+
 async function talk(text, next = false) {
+  if (!next && wantsCalibration(text)) return calibrateSeat(text);
   if (paused || thinking) return;
   thinking = true;
   talkingNext = next;
@@ -1083,8 +1146,8 @@ async function trackTick() {
       lastSeen = r.seen.filter((p) => !(p.lost >= 30 && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
-      if (r.fresh) spot(r.fresh);
-      if (r.settled) autoCheck();
+      if (r.fresh && !calibrating) spot(r.fresh);
+      if (r.settled && !calibrating) autoCheck();
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
 }
@@ -1122,7 +1185,7 @@ async function autoCheck() {
 }
 // The camera can never prove power is off: these steps are the maker's word only (id "power", "(maker confirms)" in
 // the check, or a check about unplugging or disconnecting).
-function makerConfirms(step) { return step.id === 'power' || /maker confirms|unplug|disconnect/i.test(step.check || ''); }
+function makerConfirms(step) { return !!step.code || step.id === 'power' || /maker confirms|unplug|disconnect/i.test(step.check || ''); }
 let autoSeen = null, nextAfterAuto = false;
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
 let spotBusy = false, benchNotes = [];
@@ -1171,6 +1234,16 @@ async function apply(r, fromImage = false) {
     const names = missing.map(libraryPartName);
     $('seen').textContent = [names.length ? 'Missing: ' + names.join(', ') + '.' : '', r.inventory.ask || ''].filter(Boolean).join(' ');
   }
+  if (SEATS.includes(r.seat)) {                        // the maker said where they sit: the twin turns to their side
+    seat = r.seat; seatTold = true;
+    window.bobTwin?.setViewer?.(SEATS.indexOf(seat) * 90);
+  }
+  if (r.view) {                                        // "zoom in on the SDA pin": the twin's camera moves, the build stays where it is
+    if (r.view === 'reset') window.bobTwin?.resetView?.(); else window.bobTwin?.focus?.(r.view);
+    if (r.say) { caption(r.say); voice(r.say); } else { early = null; settleBob(); }
+    if (phase === 'build' && r.say && steps[i]) $('seen').textContent = steps[i].say;
+    return;
+  }
   const action = r.action;
   if ((action === 'show_step' || action === 'next_step') && phase !== 'build' && holdForBefore(r)) return;   // #11
   if (r.phase && r.phase !== phase && !(r.phase === 'build' && action === 'show_step')) setPhase(r.phase);
@@ -1195,7 +1268,66 @@ function showStep(line) {
   const text = line || hintFor(steps[i]);           // the brain's hint, or the plan's, shorter as the maker improves
   if ($('step').textContent !== text) { $('step').textContent = text; fit($('step')); swapIn($('step')); }
   cls($('bob'), 'unsure', false);
-  voice(text);
+  const explain = steps[i].code?.explain;             // a program step: Bob says what the program does, the card shows it
+  if (explain) $('seen').textContent = explain;
+  voice(explain ? `${text} ${explain}` : text);
+}
+
+// ---- Code steps: Bob wrote the program for this step (step.code). The card shows it and the maker presses the
+// button: Upload sends it to an Arduino on USB (main/flash.js), a Pi's program is copied. Bob never uploads on his
+// own, and never says it is on the board before the upload has really finished.
+let flashing = null;                                   // the step whose program is uploading right now
+const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino Uno', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
+const FLASH_SAY = {
+  'no-board': 'Plug the Arduino into this computer with its USB cable, then press Upload again.',
+  'no-cli': 'This computer needs the Arduino command line tool before I can upload. Install arduino-cli, then press Upload again.',
+  upload: 'It compiled, but it did not reach the board. Unplug the USB cable, plug it back in, then press Upload again.',
+  timeout: 'The upload took too long. Check the USB cable, then press Upload again.',
+};
+function codeOf(step = steps[i]) { return phase === 'build' && step?.code?.source ? step.code : null; }
+function renderCode() {
+  const c = codeOf(), card = $('code-card'), btn = $('code-run');
+  if (!card || !btn) return;
+  card.hidden = btn.hidden = !c;
+  cls($('next'), 'primary', !c);                       // on a program step the one dark button is Upload
+  if (!c) return;
+  if ($('code-source').textContent !== c.source) { $('code-source').textContent = c.source; $('code-source').scrollTop = 0; }
+  $('code-file').textContent = c.file;
+  $('code-board').textContent = BOARD_NAMES[c.board] || '';
+  btn.textContent = flashing === steps[i] ? 'Uploading…' : c.board === 'raspberry-pi' ? 'Copy code' : 'Upload to Arduino';
+  btn.disabled = paused || thinking || !!flashing;
+}
+async function runCode() {
+  const step = steps[i], c = codeOf(step);
+  if (!c || flashing || paused || thinking) return;
+  const still = () => steps[i] === step && phase === 'build' && !paused;
+  const tell = (line, state) => { $('seen').textContent = line; if (state) setBobState(state); speak(line); };
+  if (c.board === 'raspberry-pi') {                    // nothing to upload to: the maker pastes it on the Pi
+    let copied = false;
+    try { await navigator.clipboard.writeText(c.source); copied = true; } catch { /* say so below */ }
+    if (still()) tell(copied ? `Copied. On the Pi, paste it into a file called ${c.file}, then run python3 ${c.file}.`
+      : 'I could not copy it. Select the program in the card and copy it yourself.', copied ? null : 'unsure');
+    return;
+  }
+  flashing = step;
+  stopSpeaking();
+  setBobState('thinking');
+  $('seen').textContent = 'Compiling and uploading…';
+  render();
+  let r = null;
+  try { r = await window.bob.flash?.({ board: c.board, file: c.file, source: c.source }); } catch { /* told below */ }
+  flashing = null;
+  render();
+  if (!still()) return;                                // the maker moved on or paused while it uploaded
+  if (r?.ok) {
+    window.bobMascot?.react?.('nod');
+    tell(`It’s on the board.`);
+    await Promise.race([speechDone, wait(3500)]);
+    if (still() && !thinking) advanceStep(false);      // the upload is the check: the step passes by itself
+    return;
+  }
+  tell(r?.reason === 'compile' ? `It did not compile. ${r.line || 'Tell me and I will look at the program again.'}`
+    : FLASH_SAY[r?.reason] || 'The upload did not work. Check the USB cable, then press Upload again.', 'unsure');
 }
 async function nextStep({ skip = false } = {}) {
   if (autoBusy && lookBusy && !paused && phase === 'build') { nextAfterAuto = true; setBobState('looking'); return; }   // Bob is already looking
@@ -1265,12 +1397,13 @@ async function look() {
 
 $('repeat').onclick = () => { if (!paused && steps[i]) say(steps[i].say); };
 $('next').onclick = nextStep;
+if ($('code-run')) $('code-run').onclick = runCode;
 $('look').onclick = look;
 $('primary-action').onclick = () => {
   if (phase === 'plan') talk(plan ? 'Help me build it.' : 'I want to build a small robot chassis.');
   else if (phase === 'layout') runInventory();
   else if (phase === 'inventory') heldStart ? confirmBefore() : talk('The parts are ready. Start the build.');
-  else if (phase === 'done') { plan = null; spoke = false; lastSeen = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
+  else if (phase === 'done') { plan = null; spoke = false; lastSeen = null; window.bob.reset?.(); seatTold = !seat; setPhase('plan'); say('What are we building today?'); }
 };
 $('seen').setAttribute('aria-live', 'polite');
 $('mute').onclick = () => { muted = !muted; if (muted) stopSpeaking(); render(); };
@@ -1293,6 +1426,7 @@ const commands = [
   [/^(skip|continue anyway)\b/, () => nextStep({ skip: true })],
   [/^(repeat|again|say (that|it) again)\b/, () => $('repeat').click()],
   [/^(next|next step|done)\b/, () => nextStep()],
+  [/^(upload|push|flash|send|copy)\b( (it|that|this|the (code|program|sketch)))?( (now|up|to (the |my )?(arduino|board|uno|pi)))?$/, () => runCode(), () => !!codeOf()],
   [/^(look|look at (this|it)|check|what do you see)\b/, () => look()],
   [/^(slow down|slower|too fast)\b/, () => { slow = true; $('seen').textContent = 'Okay, I will speak more slowly.'; say(steps[i].say); }],
 ];
@@ -1317,7 +1451,7 @@ $('ask').onsubmit = (e) => {
   if (paused) { $('seen').textContent = 'Guidance is paused. Press the pause button again to continue.'; return; }
   if (heldStart && READY.test(text)) return confirmBefore();   // Before you start (#11)
   if (phase === 'build') {
-    const hit = commands.find(([re]) => re.test(text));
+    const hit = commands.find(([re, , when]) => re.test(text) && (!when || when()));
     if (hit) return hit[1]();
   }
   talk(raw);
