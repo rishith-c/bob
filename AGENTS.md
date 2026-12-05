@@ -128,6 +128,22 @@ web/assets/       bob-mascot.png: the transparent mascot (original art)
 - **Simulated mode must always work.** With no camera, no keys or no network, the app runs on canned answers and
   labels itself "Demo mode". The live demo in a crowded room depends on it.
 
+## Visual quality bar: photoreal or it doesn't ship
+
+Applies to every agent and every lane. Rishith's words: "real life, GTA 6 level graphics".
+
+- **No robot arms.** The demo build is a small 2WD robot chassis on a workbench: plate, TT gear motors, wheels,
+  brackets, a driver board and a motor cable. Nothing else robotic goes in the scene.
+- **No primitive or low-poly stand-ins** (boxes, cylinders, flat-shaded "servos", toy Raspberry Pis) in anything a
+  person sees. If an asset isn't photoreal yet, leave it out and show the camera view instead.
+- **Real geometry:** CAD models of real parts (step.parts) or TRELLIS models that hold up close.
+- **Real materials:** PBR with roughness and normal maps (Poly Haven CC0), real colors, wear, readable silkscreen.
+- **Real light:** an HDRI environment, soft contact shadows, ambient occlusion, filmic tone mapping, depth of field
+  on close-ups, and progressive path tracing when the camera settles.
+- **Images:** photoreal product photography, 2K or larger. Regenerate anything cartoonish, plastic or AI-mushy.
+- The 3D twin lives in `web/scene/` (Rishith's lane). Don't build a second 3D scene in another lane. Open an issue on
+  `lane:twin` if you want something in it.
+
 ## Design bar: a top-tier macOS app
 
 The bar is the ChatGPT and Grok desktop apps on macOS. **Grok's companion UI is the main reference**: a calm, nearly
