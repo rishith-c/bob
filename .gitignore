@@ -9,3 +9,4 @@ __pycache__/
 *.mov
 *.log
 dist/
+supabase/.temp/

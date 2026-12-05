@@ -140,7 +140,7 @@ web/assets/       bob-mascot.png: the transparent mascot (original art)
 ```
 
 - **Shared keys (Varun):** keys live in Supabase secrets behind Edge Functions (supabase/README.md), unlocked by your GitHub login; the app never
-  downloads a key. `.env` holds only the Supabase URL, anon key and team token, or direct keys as a fallback.
+  downloads a key. Voice needs nothing in `.env`; a direct key there is only a fallback.
 - **API keys live only in `main/`**, read from `.env` (gitignored; copy `.env.example`). Never put a key in `web/`, a
   commit, a screenshot or the chat. `web/` reaches the internet only through `window.bob`.
 - **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `ask({ text?, image? })`, `twin({ image })`, `look({ image, step })` where `step`
