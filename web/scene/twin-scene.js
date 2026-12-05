@@ -218,10 +218,10 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       // table inside the cone's full-strength core: the corners get cos(incidence) of the centre, about 0.9.
       const half = 0.5 * Math.hypot(w, d), h = Math.max(1.0, 2.2 * half);
       lamp.angle = Math.atan(half / h) * 1.25; lamp.penumbra = 0.2; lamp.decay = 0; lamp.distance = 0;
-      lamp.position.set(cx, h, cz); lamp.target.position.set(cx, 0, cz); lamp.intensity = 6.1;
+      lamp.position.set(cx, h, cz); lamp.target.position.set(cx, 0, cz); lamp.intensity = 6.1; lamp.color.set(0xfff6ec); // room light: a white table stays white
       lamp.shadow.camera.far = h * 1.6; lamp.shadow.camera.updateProjectionMatrix(); invalidate(); return;
     }
-    lamp.angle = 0.4; lamp.penumbra = 0.8; lamp.decay = 2;
+    lamp.angle = 0.4; lamp.penumbra = 0.8; lamp.decay = 2; lamp.color.set(0xffe2c6);
     const h = (0.5 * w) / Math.tan(lamp.angle), k = h / 0.6;
     lamp.position.set(cx - 0.09 * k, h, cz - 0.14 * k); lamp.target.position.set(cx, 0, cz); lamp.intensity = 2.2 * k * k; lamp.distance = Math.max(1.8, h * 3);
     lamp.shadow.camera.far = Math.max(1.6, h * 2.2); lamp.shadow.camera.updateProjectionMatrix(); invalidate();
