@@ -64,7 +64,8 @@ function voice(text) {
   if (early && text?.startsWith(early)) {
     const rest = text.slice(early.length).trim();
     early = null;
-    if (rest) speechDone.then(() => { if (!early) speak(rest); });
+    const id = talkId;                                // the first sentence now playing
+    if (rest) speechDone.then(() => { if (!early && id === talkId) speak(rest); });   // not if Bob was cut off
     return;
   }
   early = null;
@@ -890,8 +891,9 @@ async function talk(text, next = false) {
   setBobState('thinking');
   render();
   const r = await brain({ text });
-  if (phase !== 'build' || !r.say) $('seen').textContent = '';
   thinking = false;
+  if (paused) { render(); return; }                   // paused while Bob thought: drop the late reply
+  if (phase !== 'build' || !r.say) $('seen').textContent = '';
   if (next && (r.simulated || !r.say)) { render(); return advanceStep(true); }   // no brain: follow the plan
   render();                                            // buttons come back the moment the reply lands
   await apply(r);
@@ -998,17 +1000,26 @@ function trackReset() { trackingRevision++; trackWorker?.postMessage({ reset: tr
 let autoBusy = false;
 async function autoCheck() {
   const step = steps[i];
-  if (phase !== 'build' || !step || step.id === 'power' || sampleBuild || paused || thinking || lookBusy || checkingNext || autoBusy || bobTalking) return;
+  if (phase !== 'build' || !step || makerConfirms(step) || sampleBuild || paused || thinking || lookBusy || checkingNext || autoBusy || bobTalking) return;
   autoBusy = true;
+  const revision = cameraRevision;
   try {
     const r = await lookAtWorkbench();
+    if (r && steps[i] === step) autoSeen = { step, revision, r };   // Next uses this look instead of taking another
     if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated || !r.confident || r.ask) return;
     window.bobMascot?.react?.('nod');
     const confirmation = 'Does that match your build? Choose Next when you are ready.';
     $('seen').textContent = [r.seen, confirmation].join(' ');
     speak(confirmation);                             // keep the instruction in the main caption
-  } catch { /* the maker can still press Next */ } finally { autoBusy = false; }
+  } catch { /* the maker can still press Next */ } finally {
+    autoBusy = false;
+    if (nextAfterAuto) { nextAfterAuto = false; nextStep(); }   // Next was pressed mid-look: answer it now
+  }
 }
+// The camera can never prove power is off: these steps are the maker's word only (id "power", "(maker confirms)" in
+// the check, or a check about unplugging or disconnecting).
+function makerConfirms(step) { return step.id === 'power' || /maker confirms|unplug|disconnect/i.test(step.check || ''); }
+let autoSeen = null, nextAfterAuto = false;
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
 let spotBusy = false, benchNotes = [];
 async function spot(box) {
@@ -1061,7 +1072,7 @@ async function apply(r, fromImage = false) {
   if (r.phase && r.phase !== phase && !(r.phase === 'build' && action === 'show_step')) setPhase(r.phase);
   if (action === 'camera_on' && !stream && !cameraBusy) toggleCamera();
   if (action === 'pause' && !paused) $('pause').click();
-  if (action === 'show_step' || action === 'next_step') {
+  if ((action === 'show_step' || action === 'next_step') && r.phase !== 'done') {
     if (phase !== 'build') { setPhase('build'); i = 0; rightInARow = 0; window.bobTwin?.flyIn(); }
     else if (action === 'next_step') i = Math.min(steps.length - 1, i + 1);
     return showStep(r.say);
@@ -1083,18 +1094,21 @@ function showStep(line) {
   voice(text);
 }
 async function nextStep({ skip = false } = {}) {
+  if (autoBusy && lookBusy && !paused && phase === 'build') { nextAfterAuto = true; setBobState('looking'); return; }   // Bob is already looking
   if (paused || thinking || lookBusy || checkingNext || phase !== 'build' || !steps[i]) return;
   const step = steps[i], revision = cameraRevision, request = lookRevision;
   const override = stepOverride?.step === step && stepOverride.revision === revision;
+  const seen = autoSeen?.step === step && autoSeen.revision === revision ? autoSeen.r : null;
+  autoSeen = null;
   // Pressing Next is the maker's confirmation; the camera can never check power isolation.
-  if (!skip && !override && step.id !== 'power' && stream) {
+  if (!skip && !override && !makerConfirms(step) && stream && !(seen && !seen.simulated && seen.confident && !seen.ask)) {
     checkingNext = true;
     stopSpeaking();
     setBobState('looking');
-    voice('Let me take a closer look.');
+    if (!seen) voice('Let me take a closer look.');
     speechDone.then(() => { if (checkingNext && !paused && steps[i] === step) setBobState('looking'); });
     try {
-      const r = await lookAtWorkbench();
+      const r = seen || await lookAtWorkbench();     // a fresh look from autoCheck is not repeated
       if (paused || thinking || phase !== 'build' || steps[i] !== step || revision !== cameraRevision || request !== lookRevision) return;
       if (!r || r.simulated || !r.confident || r.ask) {
         stepOverride = { step, revision };
