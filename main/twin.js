@@ -120,7 +120,7 @@ async function build({ image } = {}) {
   const nvidia = process.env.NVIDIA_API_KEY;
   const hf = process.env.HF_TOKEN;
   if (!image) return done(simulated('no image'));
-  if (typeof image !== 'string') return done(simulated('invalid image'));
+  if (typeof image !== 'string' || !image.trim()) return done(simulated('invalid image'));
   if (process.env.BOB_OFFLINE === '1') return done(simulated('offline mode'));
   if (!nvidia && !hf) return done(simulated('no NVIDIA_API_KEY or HF_TOKEN set: showing the sample model'));
 

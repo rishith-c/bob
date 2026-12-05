@@ -56,6 +56,13 @@ test('invalid image input returns a sample without contacting a provider', () =>
   assert.ok(r.glb);
 }));
 
+test('a whitespace-only image does not reach a 3D provider', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  global.fetch = () => { throw new Error('must not call the network'); };
+  const r = await twin.build({ image: '  \n ' });
+  assert.strictEqual(r.simulated, true);
+  assert.match(r.error, /invalid image/);
+}));
+
 test('offline mode does not contact a 3D provider even when keys are configured', () => withEnv({ BOB_OFFLINE: '1', NVIDIA_API_KEY: 'test-key', HF_TOKEN: 'test-token' }, async () => {
   global.fetch = () => { throw new Error('must not call the network'); };
   const r = await twin.build({ image: IMAGE });
