@@ -42,7 +42,8 @@ let crowdFor = null, crowdAt = 0, asking = null;
 const clip = (s, n = 300) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 function voiceLib() { try { return require('./voice'); } catch { return null; } }
 const direct = () => !!(process.env.DATABRICKS_HOST && process.env.DATABRICKS_TOKEN && process.env.DATABRICKS_WAREHOUSE_ID);
-const remote = () => !off && (direct() || !!voiceLib()?.sharedReady?.());
+// Opt-in: nothing about a build leaves this laptop (write or read) unless the owner sets BOB_ASSEMBLY_LOG=1.
+const remote = () => !off && process.env.BOB_ASSEMBLY_LOG === '1' && (direct() || !!voiceLib()?.sharedReady?.());
 
 function init(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); file = path.join(dir, 'assembly-log.jsonl'); } catch { file = null; }

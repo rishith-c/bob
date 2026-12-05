@@ -14,7 +14,7 @@ const STEP = { id: 'sda', say: 'Jumper Pi pin 3 to the driver SDA pin.', check: 
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-assembly-'));
-  process.env = { ...saved.env, DATABRICKS_HOST: 'example.cloud.databricks.com', DATABRICKS_TOKEN: 'test-only', DATABRICKS_WAREHOUSE_ID: 'wh1', SUPABASE_URL: '', GITHUB_TOKEN: '', BOB_TEAM_TOKEN: '' };
+  process.env = { ...saved.env, DATABRICKS_HOST: 'example.cloud.databricks.com', DATABRICKS_TOKEN: 'test-only', DATABRICKS_WAREHOUSE_ID: 'wh1', BOB_ASSEMBLY_LOG: '1', SUPABASE_URL: '', GITHUB_TOKEN: '', BOB_TEAM_TOKEN: '' };
   delete process.env.DATABRICKS_TABLE;
   calls = [];
   global.fetch = async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return new Response(JSON.stringify({ status: { state: 'SUCCEEDED' } }), { status: 200 }); };
@@ -126,4 +126,12 @@ test('no Databricks: coach still works from this laptop alone, nothing is asked'
   await assembly.insights(50);
   assert.equal(calls.length, 0);
   assert.equal(assembly.coach([STEP])[0].heads, undefined);
+});
+
+test('the shared log is opt-in: without BOB_ASSEMBLY_LOG=1 nothing is sent or asked for', async () => {
+  delete process.env.BOB_ASSEMBLY_LOG;
+  assembly.check({ step: { id: 's1', say: 'Wire VCC' } }, { pass: true, confident: true });
+  assert.equal(await assembly.flush(), 0);
+  await assembly.insights(50);
+  assert.equal(calls.length, 0);
 });
