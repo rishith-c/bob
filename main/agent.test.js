@@ -84,10 +84,10 @@ test('plain words instead of JSON are still spoken, and the phase is kept', asyn
 });
 
 test('no agent, no key, or a failure: null, so the scripted brain takes over', async () => {
-  delete process.env.ELEVENLABS_AGENT_ID;
+  delete process.env.ELEVENLABS_API_KEY;                              // no key and no team backend: no agent
   assert.equal(agent.live(), false);
   assert.equal(await agent.ask({ text: 'hi' }), null);
-  process.env.ELEVENLABS_AGENT_ID = 'agent_test1234';
+  process.env.ELEVENLABS_API_KEY = 'test-only-key';
   global.fetch = async () => new Response('missing the permission convai_write', { status: 401 });
   assert.equal(await agent.ask({ text: 'hi' }), null);
   assert.equal(sockets.length, 0);

@@ -30,3 +30,9 @@ npx.cmd supabase functions deploy tts stt --remote=dqqsnrliexruoyspxmnf --use-ap
 
 Secrets set: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `BOB_TEAM_TOKEN`. Optional: `BOB_REPO` (default
 `rishith-c/bob`), `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_LANGUAGE`.
+
+## agent
+
+`agent` returns a short-lived signed link to the team's ElevenLabs Agent (Bob's brain on laptops without Claude Code,
+`main/agent.js`). Same gate as `tts`/`stt`. Deploy: `npx.cmd supabase functions deploy agent --remote=dqqsnrliexruoyspxmnf --use-api --yes`.
+The key needs the ElevenLabs Agents (convai) write permission.

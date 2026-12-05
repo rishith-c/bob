@@ -10,12 +10,24 @@
 // a direct ELEVENLABS_API_KEY in .env. One-time setup of the agent itself: `node main/agent.js --create`.
 const brain = require('./brain');
 
-const TEAM_AGENT = '';      // the team's agent id (not a secret), filled in once `--create` has run
+const TEAM_AGENT = 'agent_1101m940pqgseajbxgrx7dtdta48';   // the team's agent (an id, not a secret; private: needs our key)
 const AGENT_ID = () => process.env.ELEVENLABS_AGENT_ID || TEAM_AGENT;
-const LLM = process.env.ELEVENLABS_AGENT_LLM || 'claude-haiku-5-5';
+const LLM = process.env.ELEVENLABS_AGENT_LLM || 'gemini-3.5-flash';   // measured: ~0.8 s a turn (Claude Haiku 2.5-5 s)
 const API = 'https://api.elevenlabs.io/v1';
 const TURN_MS = 25000;
-const { extractJson, normalizeReply, earlySay, systemPrompt } = brain._internal;
+const { extractJson, normalizeReply, earlySay } = brain._internal;
+// Bob's own brain prompt, plus what this agent needs on top: it only hears words, and it should build what the maker
+// asked for, not steer them back to the demo parts.
+const AGENT_NOTES = `
+More for this conversation:
+- Go with the maker's choices. If they name a board or part that is not on the known list (a Jetson Nano, an ESP32, a
+  propeller, a hull), use it in the plan with a short kebab-case id of your own. Never swap it for a listed part
+  unless they ask, and never add parts that make no sense for the build (no wheels on a boat).
+- One question per turn, always. Keep every turn under 25 words.
+- When the build starts, send the whole plan in plan.steps: 6 to 10 short steps that cover every part in the plan,
+  in build order, power last. Say only the first step.
+- You only hear the maker's words; when Bob's camera has something to say, it reaches you as a note in brackets.`;
+const systemPrompt = () => brain._internal.systemPrompt() + AGENT_NOTES;
 
 let session = null;          // { ws, ready: Promise, waiting: fn|null, partial: string }
 let lastPhase = 'plan';
@@ -134,6 +146,13 @@ function ask(req = {}, { onSay } = {}) {
 function note(text) { if (text) notes.push(`(Bob, not the maker: ${text})`); }
 function phase(p) { if (p) lastPhase = p; }
 
+// Opens the conversation ahead of the first question, so the maker's first sentence doesn't wait for the connection.
+function warm() {
+  if (!live() || (session && !session.closed)) return;
+  session = open();
+  session.ready.catch(() => { session = null; });
+}
+
 function reset() {
   if (session) { try { session.ws?.close(); } catch {} }
   session = null; notes = []; lastPhase = 'plan'; failures = 0;
@@ -163,4 +182,4 @@ async function create() {
 
 if (require.main === module && process.argv.includes('--create')) create().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { ask, reset, live, note, phase, _internal: { open } };
+module.exports = { ask, reset, warm, live, note, phase, _internal: { open } };

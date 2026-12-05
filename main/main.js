@@ -126,8 +126,9 @@ app.whenReady().then(async () => {
         !Array.isArray(seen) || seen.length > 40) return { seen: Array.isArray(seen) ? seen : [] };
     return pose.refine({ data, width, height }, seen);
   });
-  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); agent.reset(); });
+  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); agent.reset(); if (!brain.available()) agent.warm(); });
   brain.warm();
+  if (!brain.available()) agent.warm();         // voice lane: the ElevenLabs brain, connected before the first question
   // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.
   voice.warm([
     'Hi, I am Bob. What are we building today?',
