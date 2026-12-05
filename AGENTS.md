@@ -68,11 +68,12 @@ Rules that keep it working on both:
 git clone https://github.com/rishith-c/bob.git
 cd bob
 npm install
-copy .env.example .env      (Windows)    or    cp .env.example .env    (Mac)
+cp .env.example .env        (Git Bash or Mac; in PowerShell: Copy-Item .env.example .env)
 npm start
 ```
 
-Node 20 or newer. With no keys in `.env`, the app runs in simulated mode and says so.
+Node 20 or newer. `.env` is optional: with no keys, the app runs in simulated mode and says so. Save `.env` as UTF-8
+(PowerShell 5 `echo > .env` writes UTF-16 and the keys won't load). On startup the terminal prints which parts are live.
 Mac only: `npm run dist:mac` builds an unsigned `dist/mac*/Bob.app`. The first time, right-click it and choose Open.
 
 ## Team and lanes
@@ -87,7 +88,19 @@ in the team chat, or change only the shared contract below and tell everyone.
 | Varun | Windows | Voice: ElevenLabs TTS, mic and speech input, repeat, slow down and mute | `main/voice.js`, voice code in `web/app.js` |
 | Mario (arrives late) | ? | Demo and submission: the guided chassis build, demo video, Devpost text, final run-through | `demo/`, `docs/submission.md` |
 
-`web/app.js` is shared. Keep your part in its own clearly named functions, and pull right before you edit it.
+Shared files, and how to touch them:
+- `web/app.js`: keep your part in its own clearly named functions and pull right before you edit it.
+- `main/main.js` and `main/preload.js`: any lane may **add** one `ipcMain.handle('bob:<name>')` line and the matching
+  `preload.js` entry for its own call, in the same commit, and tell the team. Don't change other lanes' lines.
+- `web/index.html`: Rishith owns the layout. Add your button or overlay inside the `controls` row (or an element with
+  your lane's id prefix: `vision-`, `voice-`) and Rishith places it.
+
+Lane notes:
+- **Voice input:** `webkitSpeechRecognition` does **not** work in Electron. Record with `MediaRecorder` in the page,
+  send the audio through a new `bob.listen({ audio })` call, and transcribe in `main/voice.js` (ElevenLabs Speech to
+  Text). Typed input must keep working without the mic.
+- **Vision provider:** Aarav picks it. Put its key name in `.env.example` and `main/main.js` (`status.vision`) in the
+  same commit. Until then, `VISION_API_KEY` is the placeholder.
 Until Mario arrives, whoever is free takes `demo/`.
 
 ## Layout
@@ -95,32 +108,50 @@ Until Mario arrives, whoever is free takes `demo/`.
 ```
 main/main.js      Electron main process: window, camera and mic permission, IPC. Reads .env. Keys stay here.
 main/preload.js   THE shared contract: the only bridge from the page to main (window.bob)
-main/vision.js    vision lane: look({ image, step }) -> { seen, confident, ask?, simulated }
+main/vision.js    vision lane: look({ image, step: { id, say, check } }) -> { seen, confident, ask?, simulated }
 main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
 web/              the page: index.html, style.css, app.js. Plain HTML, CSS and JS, no build step.
 demo/steps.json   the guided build: [{ id, say, check }]
 docs/             brief.md (design brief), submission.md (Devpost text)
+team/<name>.md    each person's live status (see Agent bridge)
+web/assets/       bob-mascot.png: transparent mascot, cut from the brand page (swap in the original PNG when it's here)
 ```
 
 - **API keys live only in `main/`**, read from `.env` (gitignored; copy `.env.example`). Never put a key in `web/`, a
   commit, a screenshot or the chat. `web/` reaches the internet only through `window.bob`.
-- **The contract** is `window.bob` in `main/preload.js`: `steps()`, `look({ image, step })`, `speak({ text })`.
+- **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `look({ image, step })` where `step`
+  is the full `{ id, say, check }` object, and `speak({ text })`.
   To add a call, add it in `preload.js` and `main.js` in the same commit and tell the team.
 - **Simulated mode must always work.** With no camera, no keys or no network, the app runs on canned answers and
   labels itself "Demo mode". The live demo in a crowded room depends on it.
 
-## Design rules (short version; details in `docs/brief.md`)
+## Design bar: a top-tier macOS app
 
-- Wordmark: lowercase **bob**, Roc Grotesk, medium weight, open spacing. Write "Bob" in sentences. If Roc isn't
-  loading, use the fallback and say so. Don't fake it.
-- Colors: `#141414` near-black, `#FFFFFF` white, quiet borders. Orange `#FF8800` and yellow `#FFD31A` belong to the
-  mascot. Don't use them as UI accents.
-- The workbench screen puts the overhead camera view, the current step in large text, and the camera, mic and voice
-  controls first. Each control shows its **real** state.
-- Voice lines: one instruction, short and specific. "Turn the bracket so the two holes face up." When unsure, say what
-  Bob can and can't see and ask.
-- The current step must be readable with the sound off. Typed input must work without the mic.
-- No eyebrow labels (small tracked-caps kickers), no gradients and no glow.
+The bar is the ChatGPT and Grok desktop apps on macOS. **Grok's companion UI is the main reference**: a calm, nearly
+empty canvas where an expressive character is the face of the assistant. Same restraint here, with **our** mascot
+and palette. Never copy their logos, names or assets.
+
+- **Feels native on the Mac.** Hidden title bar with inset traffic lights (`titleBarStyle: 'hiddenInset'`). The top
+  strip is draggable (`-webkit-app-region: drag`; buttons inside it are `no-drag`). Window minimum size 960x640. No
+  web-page look: no scrollbars on the main view, no visible focus rings on mouse click (keep them for the keyboard),
+  `user-select: none` on chrome, `cursor: default` on buttons, as macOS apps do.
+- **Type:** the wordmark is lowercase **bob** in Roc Grotesk. UI text uses the system font (`-apple-system`, which is
+  SF Pro on the Mac, Segoe UI on Windows). Few sizes: 13 (UI), 15 (body), 28 to 34 (current step). Weights 400 and 500.
+- **Color:** white `#FFFFFF`, near-black `#141414`, greys for secondary text, 1 px hairline borders (`rgba(0,0,0,.08)`).
+  Orange `#FF8800` and yellow `#FFD31A` live **only** in the mascot. No UI accents, gradients, glows or neon.
+- **Bob is alive.** The mascot (`web/assets/bob-mascot.png`) is the assistant's face. It has small, calm states:
+  idle (slow breathing scale), listening, speaking (gentle bob in time with the voice), looking, and unsure (slight
+  head tilt when it asks you to confirm). Motion is soft and springy, 150 to 400 ms, and respects
+  `prefers-reduced-motion`. No bouncing for its own sake.
+- **Layout of the workbench screen:** the overhead camera view is the hero. The current step is large and readable
+  with the sound off. Bob sits beside the step. Camera, mic and voice controls are a quiet bottom bar, and each shows
+  its **real** state (on, off, denied, no device).
+- **Dark mode:** follow the system (`prefers-color-scheme`). Dark uses `#141414` as the background and the same rules.
+- **Voice lines:** one instruction, short and specific. "Turn the bracket so the two holes face up." When unsure, say
+  what Bob can and can't see and ask.
+- **Typed input and captions** work without the mic or the sound.
+- No eyebrow labels (small tracked-caps kickers), no emoji in the UI, no placeholder lorem.
+- Before you call UI work done, screenshot it at 1280x800 in light and dark and compare it to the bar above.
 
 ## Git: many people, many agents, one repo
 
@@ -135,6 +166,28 @@ docs/             brief.md (design brief), submission.md (Devpost text)
    Commit `package-lock.json` whenever you add a dependency. Add as few dependencies as you can.
 7. Agents: commit your own work with a clear message. Don't "clean up", reformat or refactor files you weren't asked to
    change. Report problems in other lanes to your human instead of fixing them.
+
+## Agent bridge: how agents know what everyone is doing
+
+People and agents are on different machines (Mac and Windows), so GitHub is the bridge. No other service is needed.
+
+1. **Status files:** `team/<name>.md`, one per person. Only that person's agents edit it, so it never conflicts.
+   Update it with every push: Now, Next, Blocked on, Contract changes, Last tested on.
+2. **Messages and requests are GitHub issues.** To ask another lane for something, open an issue with the label
+   `to:<name>` (`to:rishith`, `to:aarav`, `to:varun`, `to:mario`) and your lane's label (`lane:ui`, `lane:vision`,
+   `lane:voice`, `lane:demo`). A contract change also gets `contract`.
+   ```
+   gh issue create --title "voice: need bob.listen in preload" --label to:rishith --label lane:voice --body "..."
+   ```
+3. **Every agent, at the start of each task and before each push:**
+   ```
+   git pull --rebase origin main
+   cat team/*.md
+   gh issue list --label to:<your name> --state open
+   ```
+   Answer or act on your open issues first. Close an issue with a comment that names the commit that resolved it.
+4. Commits that resolve an issue say `fixes #N`.
+5. No `gh`? Use the Issues tab on GitHub. Install `gh` with `winget install GitHub.cli`, then run `gh auth login`.
 
 ## How to work (humans and agents)
 

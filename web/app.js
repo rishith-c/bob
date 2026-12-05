@@ -49,9 +49,8 @@ function render() {
 $('repeat').onclick = () => say(steps[i].say);
 $('next').onclick = () => { if (i < steps.length - 1) i++; say(steps[i].say); };
 $('look').onclick = async () => {
-  const r = await window.bob.look({ image: frame(), step: steps[i].id });
+  const r = await window.bob.look({ image: frame(), step: steps[i] });
   $('seen').textContent = r.ask ? `${r.seen} ${r.ask}` : r.seen;
-  if (r.simulated) $('mode').textContent = 'Demo mode: simulated vision';
 };
 $('cam-toggle').onclick = toggleCamera;
 $('cam-pick').onchange = async () => { localStorage.cam = $('cam-pick').value; if (stream) { await toggleCamera(); await toggleCamera(); } };
@@ -59,7 +58,7 @@ $('cam-pick').onchange = async () => { localStorage.cam = $('cam-pick').value; i
 // List cameras. Default: the saved choice, else the first external one (the overhead webcam), not the laptop or a phone.
 async function listCameras() {
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-  const external = cams.find((c) => !/macbook|facetime|built-in|integrated|iphone/i.test(c.label));
+  const external = cams.find((c) => !/macbook|facetime|built-in|integrated|iphone|hd webcam|uvc webcam|virtual|obs/i.test(c.label));
   const pick = cams.find((c) => c.deviceId === localStorage.cam) || external || cams[0];
   $('cam-pick').innerHTML = cams.map((c) =>
     `<option value="${c.deviceId}"${c === pick ? ' selected' : ''}>${c.label || 'Camera'}</option>`).join('');
@@ -68,6 +67,9 @@ navigator.mediaDevices.ondevicechange = listCameras;
 $('mute').onclick = () => { muted = !muted; render(); };
 
 (async () => {
+  const st = await window.bob.status();
+  const sim = [!st.vision && 'vision', !st.voice && 'voice'].filter(Boolean);
+  if (sim.length) $('mode').textContent = 'Demo mode: simulated ' + sim.join(' and ');
   await listCameras();
   steps = await window.bob.steps();
   $('step').textContent = steps[0].say;

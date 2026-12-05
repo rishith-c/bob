@@ -4,7 +4,13 @@ const { app, BrowserWindow, ipcMain, session, systemPreferences } = require('ele
 const path = require('path');
 const fs = require('fs');
 
-try { process.loadEnvFile(path.join(__dirname, '..', '.env')); } catch { /* no .env: simulated mode */ }
+try {
+  process.loadEnvFile(path.join(__dirname, '..', '.env'));
+} catch (e) {
+  if (e.code !== 'ENOENT') console.error('Could not read .env (save it as UTF-8):', e.message);
+}
+const status = { vision: !!process.env.VISION_API_KEY, voice: !!process.env.ELEVENLABS_API_KEY };
+console.log(`bob: vision ${status.vision ? 'live' : 'simulated'}, voice ${status.voice ? 'live' : 'simulated'}`);
 
 const vision = require('./vision');
 const voice = require('./voice');
@@ -30,6 +36,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('bob:steps', () =>
     JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'steps.json'), 'utf8')));
+  ipcMain.handle('bob:status', () => status);
   ipcMain.handle('bob:look', (_e, req) => vision.look(req));
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
 
