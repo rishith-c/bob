@@ -26,7 +26,7 @@
 #vision-demo:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 body:not([data-phase="plan"]) #vision-demo-start { display: none; }
 #live[data-vision-source="off"] #vision-toolbar { display: none; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) #live:not([data-vision-expanded="true"]) .vision-expand-label { display: none; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) #live:not([data-vision-expanded="true"]) .vision-expand-label { display: none; }
 #live[data-vision-expanded="true"] {
   left: 50%; top: 64px; width: min(960px, calc(100vw - 64px), calc(var(--vision-room, calc(100vh - 340px)) * 16 / 9));
   border-radius: 16px; transform: translateX(-50%); z-index: 4;

@@ -33,9 +33,14 @@ function build() {
 
 // Rishith's desk as Bob measured it (main/pose.js), and the twincheck gate run in-page: ?desk=1
 const DESK = { seen: [
-  { id: 'mg996r', label: 'MG996R servo', x: 0.3851, y: 0.4526, angle: -20, w: 0.0533, h: 0.0506, face: 'side', measured: true },
-  { id: 'raspberry-pi-4', label: 'Raspberry Pi 4', x: 0.5506, y: 0.4837, angle: 10, w: 0.0809, h: 0.0533, face: 'top', measured: true },
-], scale: { mmPerFrameWidth: 1088 } };
+  { id: 'mg996r', label: 'MG996R servo', x: 0.436, y: 0.613, angle: -20, w: 0.0533, h: 0.0506, face: 'side', measured: true },
+  { id: 'raspberry-pi-4', label: 'Raspberry Pi 4', x: 0.32, y: 0.63, angle: -2, w: 0.0809, h: 0.0533, face: 'top', measured: true },
+  { id: 'pca9685', label: 'PCA9685', x: 0.565, y: 0.48, angle: 69, w: 0.0574, h: 0.0233, face: 'top', measured: true },
+], scale: { mmPerFrameWidth: 1068, surface: { x0: 0.125, y0: 0, x1: 0.825, y1: 0.78 } } };
+// the live recipe's wiring steps (pi4-pca9685-mg996r-sweep): jumpers are not on the desk, the scene brings them
+const WIRES = [['1', 'VCC'], ['3', 'SDA'], ['5', 'SCL'], ['6', 'GND']].map(([f, t]) => ({ id: `wire-${t}`, say: '', check: '', scene: { part: 'jumper-ff', action: 'plug', shot: 'close', from: `raspberry-pi-4:${f}`, target: `pca9685:${t}` } }));
+WIRES.push({ id: 'servo', say: '', check: '', scene: { part: 'mg996r', action: 'plug', shot: 'close', target: 'pca9685:ch0-PWM' } });
+window.liveStep = (i = 1) => scene.playStep(WIRES[i]);
 window.twincheck = async () => {
   if (!window.refine) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../../main/pose.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
   window.bob ||= { track: async (q) => window.refine({ data: q.data, width: q.width, height: q.height }, q.seen) };

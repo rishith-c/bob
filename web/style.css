@@ -155,7 +155,7 @@ body:not([data-phase="plan"]) .live {
   transition: opacity 320ms var(--ease), transform 420ms var(--spring), width 420ms var(--spring),
     height 420ms var(--spring), left 420ms var(--spring), border-radius 420ms var(--ease);
 }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live {
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live {
   left: calc(100% - 20px - 150px);
   width: 300px;
   height: 169px;
@@ -169,13 +169,13 @@ body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .li
 .live[data-cam="on"] { background: #0c0c0c; box-shadow: var(--lift); }
 .live[data-cam="on"] video { opacity: 1; transform: none; }
 /* Bob looked closely: the view grows a little and glides into the checked area (app.js showZoom). */
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live.zoomed[data-cam="on"] {
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live.zoomed[data-cam="on"] {
   left: calc(100% - 20px - 230px);
   width: 460px;
   height: 259px;
 }   /* the feed settles in, like a lens finding focus */
 /* Camera off after layout: nothing at all. The dock already says the camera's state, so the corner stays empty. */
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) {
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) {
   left: calc(100% - 20px - 74px);
   width: 148px;
   height: 36px;
@@ -197,14 +197,14 @@ body[data-phase="layout"] .live:not([data-cam="on"]) .cam-empty { gap: 8px; padd
 body[data-phase="layout"] .live:not([data-cam="on"]) .empty-icon { width: 22px; height: 22px; stroke: var(--ink-2); }
 body[data-phase="layout"] .live:not([data-cam="on"]) .status { font-size: 12.5px; color: var(--ink-2); text-wrap: balance; }
 .cam-short { display: none; font-size: 12.5px; font-weight: 500; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .cam-empty {
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .cam-empty {
   flex-direction: row;
   gap: 7px;
   padding: 0 12px;
 }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) :is(.status, #cam-start) { display: none; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .cam-short { display: inline; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .empty-icon { width: 18px; height: 18px; stroke: var(--ink-2); stroke-width: 1.6; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) :is(.status, #cam-start) { display: none; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .cam-short { display: inline; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live:not([data-cam="on"]) .empty-icon { width: 18px; height: 18px; stroke: var(--ink-2); stroke-width: 1.6; }
 .cam-empty {
   position: absolute;
   inset: 0;
@@ -223,8 +223,8 @@ body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .li
 .live[data-cam="on"][data-signal="dark"] .cam-empty { opacity: 1; color: rgba(255, 255, 255, 0.72); }
 .live[data-cam="on"][data-signal="dark"] .empty-icon { stroke: rgba(255, 255, 255, 0.55); }
 .live[data-cam="on"][data-signal="dark"] #cam-start { display: none; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live[data-cam="on"][data-signal="dark"] .status { display: none; }
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live[data-cam="on"][data-signal="dark"] .cam-short { display: inline; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live[data-cam="on"][data-signal="dark"] .status { display: none; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .live[data-cam="on"][data-signal="dark"] .cam-short { display: inline; }
 .cam-empty p { margin: 0; max-width: 340px; line-height: 1.45; }
 .empty-icon { width: 28px; height: 28px; fill: none; stroke: var(--ink-3); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .chip {
@@ -240,7 +240,7 @@ body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .li
   line-height: 1.35;
 }
 .chip:empty, .live:not([data-cam="on"]) .chip,
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .chip { display: none; }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .chip { display: none; }
 
 /* One caption, low and centred, as plain text on a soft scrim (body::after). Bob is pinned in the bottom-left
    corner in every phase: he never moves with the caption, and never covers the bench. */
@@ -257,7 +257,13 @@ body::after {
   pointer-events: none;
 }
 /* Over the full-bleed bench photo the caption needs a deeper floor of shade to stay readable. */
-body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"])::after { height: min(60vh, 520px); }
+body:is([data-checking], [data-phase="inventory"], [data-phase="build"], [data-phase="done"])::after { height: min(60vh, 520px); }
+/* Bob is looking at the bench: the camera card steps into its corner, the photo on the mat is the picture, and the
+   caption sits on a solid floor of shade (a white desk is bright). */
+body[data-checking]::after {
+  background: linear-gradient(to top, var(--scrim) 0%, var(--scrim) 48%, color-mix(in srgb, var(--scrim) 70%, transparent) 72%, transparent 100%);
+}
+body[data-checking] .caption.thinking .line { opacity: 1; }
 .group {
   position: fixed;
   z-index: 5;

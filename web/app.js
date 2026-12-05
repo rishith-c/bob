@@ -923,6 +923,8 @@ async function runInventory() {
     if (!current()) return;
     if (!image) { $('seen').textContent = 'The sample photo could not load. Try again or turn on the camera.'; return; }
     window.bobTwin?.showCapture(sample ? sampleBenchPath() : 'data:image/jpeg;base64,' + image);
+    document.body.dataset.checking = '';              // the camera card steps aside: the photo on the mat turns into the twin
+    if (!sample) caption('Let me look at what you have.');
     $('seen').textContent = sample ? 'No camera frame, so Bob is looking at the sample bench photo.' : 'Looking at your bench…';
     const [r] = await Promise.all([brain({ image }), wait(700)]);
     if (!current()) return;
@@ -930,6 +932,7 @@ async function runInventory() {
   } catch {
     if (current()) $('seen').textContent = 'The bench check could not finish. Try again; your current plan is unchanged.';
   } finally {
+    delete document.body.dataset.checking;
     thinking = false;
     render();
     if ($('bob').dataset?.state === 'looking') settleBob();
