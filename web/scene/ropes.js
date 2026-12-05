@@ -53,6 +53,7 @@ export class Rope {
       base[j * 3] = at.x; base[j * 3 + 1] = at.y; base[j * 3 + 2] = at.z; nor[j * 3] = -t.z * side; nor[j * 3 + 2] = t.x * side;
     }
     const arc = (amp) => { let L = 0; for (let j = 1; j <= free; j++) { const s0 = amp * Math.sin(Math.PI * (j - 1) / free), s1 = amp * Math.sin(Math.PI * j / free), a = (j - 1) * 3, b = j * 3; L += Math.hypot(base[b] + nor[b] * s1 - base[a] - nor[a] * s0, base[b + 2] + nor[b + 2] * s1 - base[a + 2] - nor[a + 2] * s0); } return L; };
+    if (arc(0.01) < arc(0)) for (let j = 0; j < nor.length; j++) nor[j] = -nor[j]; // a curved path: bow outward, where the slack makes it longer, never inward across it
     let lo = 0, hi = P; for (let it = 0; it < 32; it++) { const m = (lo + hi) / 2; if (arc(m) < F * 0.995) lo = m; else hi = m; }
     for (let j = 1; j < free; j++) {
       const off = lo * Math.sin(Math.PI * j / free), o = (k + j) * 3;

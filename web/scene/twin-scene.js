@@ -362,16 +362,99 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   addEventListener('pointermove', onPointer);
   // The maker can take the camera at any time: drag orbits, wheel zooms (soft inertia, limits); the next shot eases back.
   const user = { az: 0, polar: 0, zoom: 0, vaz: 0, vpol: 0, vzoom: 0, back: null };
+  // Where the maker sits around the mat, as the edge of the camera picture they sit at: 0 bottom (the default), 90 left,
+  // 180 top, 270 right. Every shot is taken from their side: its azimuth turns by this much. Kept for the session.
+  const viewer = { az: 0, target: 0, t: 0 };
+  function setViewer(deg) { const d = ((Math.round(Number(deg) / 90) * 90) % 360 + 360) % 360; if (!Number.isFinite(d)) return false; viewer.target = -d * Math.PI / 180; return d; }
   const el = renderer.domElement; el.style.touchAction = 'none'; el.style.cursor = 'grab';
   let drag = null;
-  el.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; user.back = null; });
+  // ---------- CAD camera: the maker can drive the view like a CAD viewer at any time ----------
+  // Wheel or pinch zooms toward the point under the cursor (from the whole mat down to one header pin), drag orbits
+  // about the point under the cursor, right-drag or two-finger drag pans, double-click a part to frame it, double-click
+  // empty mat or Escape to give the camera back to the step. Once touched, the step shots stop steering until the next
+  // step (playStep) or resetView(). The view eases toward where the hands put it (inertia, never a jump).
+  const cad = { on: false, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), goalPos: new THREE.Vector3(), goalTgt: new THREE.Vector3(), tau: 0.09, vyaw: 0, vpitch: 0, pivot: new THREE.Vector3(), t: 0 };
+  const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _ndc = new THREE.Vector2();
+  function cadTake() { // the maker takes the camera, from exactly where it is
+    if (cad.on) return; cad.on = true; move = null; user.back = null; user.az = user.polar = user.zoom = user.vaz = user.vpol = user.vzoom = 0;
+    camera.getWorldDirection(_v1); cad.pos.copy(camera.position); cad.tgt.copy(camera.position).addScaledVector(_v1, camera.position.distanceTo(W.aim));
+    cad.goalPos.copy(cad.pos); cad.goalTgt.copy(cad.tgt); cad.tau = 0.09; stopPT(); hideLabel();
+  }
+  function cadGive(dur = 1.6) { // back to the step's shot, eased from where the maker left it
+    if (!cad.on) return; cad.on = false; cad.vyaw = cad.vpitch = 0;
+    const off = cad.pos.clone().sub(cad.tgt), r = off.length();
+    Object.assign(W, { aim: cad.tgt.clone(), r, polar: Math.acos(THREE.MathUtils.clamp(off.y / r, -1, 1)), az: Math.atan2(off.x, off.z) - viewer.az });
+    camera.near = 0.01; camera.updateProjectionMatrix();
+    if (baseShot && dur != null) shoot(baseShot, dur);
+  }
+  function hitAt(cx, cy) { // the point under the cursor: a part, else the mat plane
+    const r = el.getBoundingClientRect(); _ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(_ndc, camera);
+    const roots = [...parts.values()].filter((o) => o.visible), hit = ray.intersectObjects(roots, true)[0];
+    if (hit) { let o = hit.object; while (o.parent && !roots.includes(o)) o = o.parent; return { p: hit.point.clone(), part: o }; }
+    const t = -ray.ray.origin.y / ray.ray.direction.y; return { p: t > 0 && t < 20 ? ray.ray.at(t, new THREE.Vector3()) : cad.goalTgt.clone(), part: null };
+  }
+  function cadOrbit(dyaw, dpitch) { // about the pivot: the camera and what it looks at turn together; never under the mat
+    const P = cad.pivot, off = _v1.copy(cad.goalPos).sub(P), toT = _v2.copy(cad.goalTgt).sub(P);
+    _q.setFromAxisAngle(UP, dyaw); off.applyQuaternion(_q); toT.applyQuaternion(_q);
+    const fwd = cad.goalTgt.clone().sub(cad.goalPos).applyQuaternion(_q), right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
+    const elev = Math.asin(THREE.MathUtils.clamp(-fwd.clone().normalize().y, -1, 1)); // how steeply it looks down
+    dpitch = THREE.MathUtils.clamp(dpitch, 4 * deg - elev, 88 * deg - elev); // between a low raking view and straight down
+    _q.setFromAxisAngle(right, -dpitch); off.applyQuaternion(_q); toT.applyQuaternion(_q);
+    const np = P.clone().add(off); if (np.y < 0.004) return;
+    cad.goalPos.copy(np); cad.goalTgt.copy(P).add(toT);
+  }
+  function cadZoom(k, at) { // k < 1 closer: toward the point under the cursor, from a pin's breadth to the whole mat
+    const d = cad.goalPos.distanceTo(at), nd = THREE.MathUtils.clamp(d * k, 0.018, 2.4); k = nd / Math.max(1e-6, d);
+    cad.goalPos.sub(at).multiplyScalar(k).add(at); cad.goalTgt.sub(at).multiplyScalar(k).add(at); cad.tau = 0.09;
+    if (cad.goalPos.y < 0.004) cad.goalPos.y = 0.004;
+  }
+  function cadPan(dx, dy) { // the point under the cursor stays under it
+    const d = cad.goalPos.distanceTo(cad.pivot), h = 2 * d * Math.tan((camera.fov * deg) / 2) / el.clientHeight;
+    camera.updateMatrixWorld(); const right = _v1.setFromMatrixColumn(camera.matrixWorld, 0), up = _v2.setFromMatrixColumn(camera.matrixWorld, 1);
+    const m = right.multiplyScalar(-dx * h).addScaledVector(up, dy * h); cad.goalPos.add(m); cad.goalTgt.add(m); cad.tau = 0.06;
+  }
+  function cadFrame(o) { // fly to a part and frame it, from the side the camera is on
+    const b = bodyBox(o), c = b.getCenter(new THREE.Vector3()), span = Math.max(0.02, b.getSize(new THREE.Vector3()).length());
+    const dir = cad.goalPos.clone().sub(cad.goalTgt).normalize(); if (dir.y < 0.35) { dir.y = 0.6; dir.normalize(); }
+    const d = (span * 0.62) / Math.tan((camera.fov * deg) / 2);
+    cad.goalTgt.copy(c); cad.goalPos.copy(c).addScaledVector(dir, d); cad.tau = 0.28;
+  }
+  function cadStep(t) { // ease the camera toward the goal; orbit inertia after a flick
+    const dt = Math.min(0.05, Math.max(0, (t - (cad.t || t)) / 1000)); cad.t = t;
+    if (!drag && (Math.abs(cad.vyaw) > 1e-5 || Math.abs(cad.vpitch) > 1e-5)) { cadOrbit(cad.vyaw, cad.vpitch); const f = Math.exp(-dt / 0.18); cad.vyaw *= f; cad.vpitch *= f; }
+    const k = 1 - Math.exp(-dt / cad.tau); cad.pos.lerp(cad.goalPos, k); cad.tgt.lerp(cad.goalTgt, k);
+    const d = cad.pos.distanceTo(cad.tgt), near = THREE.MathUtils.clamp(d * 0.02, 0.0015, 0.01);
+    if (Math.abs(camera.near - near) > near * 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
+    camera.position.copy(cad.pos); camera.lookAt(cad.tgt);
+    if (camera.fov !== W.fov) { camera.fov = W.fov; camera.updateProjectionMatrix(); }
+  }
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    const h = hitAt(e.clientX, e.clientY);
+    drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId, pan: e.button === 2 || e.button === 1 || e.shiftKey, took: false, pivot: h.p };
+    el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
+  });
   el.addEventListener('pointermove', (e) => {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-    user.vaz = -dx * 0.0045; user.vpol = -dy * 0.0035; user.az += user.vaz; user.polar += user.vpol; if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 4) stopPT();
+    if (!drag.took) { if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return; drag.took = true; cadTake(); cad.pivot.copy(drag.pivot); }
+    if (drag.pan) cadPan(dx, dy);
+    else { cad.vyaw = -dx * 0.006; cad.vpitch = dy * 0.005; cadOrbit(cad.vyaw, cad.vpitch); cad.tau = 0.07; }
   });
-  el.addEventListener('pointerup', (e) => { const click = drag && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4; drag = null; el.style.cursor = 'grab'; if (click) pick(e); });
-  el.addEventListener('wheel', (e) => { e.preventDefault(); user.vzoom += e.deltaY * 0.0006; user.back = null; stopPT(); }, { passive: false });
-  el.addEventListener('dblclick', () => { hideLabel(); shoot(baseShot, 1.6); });
+  el.addEventListener('pointerup', (e) => { const click = drag && !drag.took; drag = null; el.style.cursor = 'grab'; if (click) pick(e); });
+  el.addEventListener('pointercancel', () => { drag = null; el.style.cursor = 'grab'; });
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault(); cadTake();
+    const mouse = !e.ctrlKey && e.deltaX === 0 && e.deltaMode === 0 && Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY);
+    const dyPx = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if (e.ctrlKey || mouse || e.deltaMode === 1) { const h = hitAt(e.clientX, e.clientY); cadZoom(Math.exp(dyPx * (e.ctrlKey ? 0.01 : 0.0018)), h.p); } // pinch, or a mouse wheel
+    else { cad.pivot.copy(hitAt(e.clientX, e.clientY).p); cadPan(e.deltaX, e.deltaY); } // two fingers on a trackpad
+  }, { passive: false });
+  el.addEventListener('dblclick', (e) => {
+    const h = hitAt(e.clientX, e.clientY);
+    if (h.part) { cadTake(); cadFrame(h.part); } else { hideLabel(); cadGive(1.4); }
+  });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && cad.on) cadGive(1.4); });
+  function resetView() { hideLabel(); if (cad.on) cadGive(1.4); else if (baseShot) shoot(baseShot, 1.4); return true; }
   const NAMES = { 'chassis-plate': 'Chassis plate', 'tt-motor': 'TT gear motor', 'motor-bracket': 'Motor bracket', 'wheel-65mm': '65 mm wheel', l298n: 'L298N motor driver', 'raspberry-pi-5': 'Raspberry Pi 5', 'battery-pack': 'Battery pack (disconnected)', 'm3-screw': 'M3 screw', jumper: 'Jumper wire', 'jumper-mm': 'Jumper wire, male to male', 'arduino-uno': 'Arduino Uno' };
   const label = document.createElement('div');
   Object.assign(label.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', font: '500 13px -apple-system, system-ui, sans-serif', padding: '6px 10px', borderRadius: '999px', opacity: '0', transition: 'opacity .25s ease', whiteSpace: 'nowrap', transform: 'translate(-50%, -140%)' });
@@ -387,7 +470,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const def = o.userData.def || (o === redB ? parts.get('redjumper').userData.def : { id: 'jumper' });
     const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()).length();
     stopPT();
-    shoot({ aim: c, r: Math.max(0.07, sz * 2.6), polar: Math.min(W.polar + user.polar, 62 * deg), az: W.az + user.az, fov: 24, drift: 0.4, isPick: true }, 1.4);
+    if (!cad.on) shoot({ aim: c, r: Math.max(0.07, sz * 2.6), polar: Math.min(W.polar + user.polar, 62 * deg), az: W.az + user.az, fov: 24, drift: 0.4, isPick: true }, 1.4); // the maker is driving: name it, don't move
     label.textContent = NAMES[def.id] || def.id; labelAt = c.clone().setY(box.max.y); label.style.opacity = '1';
     clearTimeout(labelTimer); labelTimer = setTimeout(hideLabel, 3200);
   }
@@ -405,6 +488,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     });
   }
   function evalCamera(t) {
+    if (cad.on) { cadStep(t); return; }
     const target = frozenShot(shotNow);
     if (orbit) { const a = orbit.rate * (t - orbit.t0) / 1000; target.az += orbit.max ? orbit.max * Math.tanh(a / orbit.max) : a; if (orbit.push) target.r *= 1 - orbit.push * Math.tanh((t - orbit.t0) / 7000); }
     let out = target;
@@ -423,7 +507,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     drift += (driftTarget * (shotNow.drift ?? 1) - drift) * 0.03;
     parallax.lerp(pointer, 0.04);
     const d = drift; // no idle breathing: a still frame costs nothing; the pointer still leans the view a touch
-    const az = W.az + user.az + d * 0.02 * parallax.x;
+    { let dv = viewer.target - viewer.az; dv = Math.atan2(Math.sin(dv), Math.cos(dv)); const dt = Math.min(0.1, Math.max(0, (t - (viewer.t || t)) / 1000)); viewer.t = t; viewer.az += Math.abs(dv) < 1e-4 ? dv : dv * (1 - Math.exp(-dt / 0.3)); } // the maker's seat, eased (about 1.5 s)
+    const az = W.az + viewer.az + user.az + d * 0.02 * parallax.x;
     const polar = Math.max(0.0005, W.polar + user.polar + d * 0.012 * parallax.y);
     const r = W.r * Math.exp(user.zoom);
     camera.position.set(Math.sin(polar) * Math.sin(az), Math.cos(polar), Math.sin(polar) * Math.cos(az)).multiplyScalar(r).add(W.aim);
@@ -820,7 +905,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const mine = ++stepSeq;
     return serial(async () => {
       const skipped = mine !== stepSeq;
-      if (!skipped) stopPT();
+      if (!skipped) { stopPT(); cadGive(null); } // a new step takes the camera back
       const sc = step?.scene; if (benchScan && !skipped) fadeScan();
       if (!sc || !sc.part) { if (skipped) return; await shoot(SHOTS.build(), 1.6); await wait(1.0); settle(); return; }
       const [tid, tpin] = String(sc.target || '').split(':'), kit = /^(plate|bracket|motor|wheel|driver|battery|pi|screw|cable|jumper)$/.test(sc.part), lib = !kit && (drawn(sc.part) || drawn(tid));
@@ -861,11 +946,16 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
 
   // A step check names what it is looking at: fly into a sharp macro of that part, framed like the check's zoom box.
   // focus({ part: 'raspberry-pi-5', pin: '1' }) | focus({ part: 'mg996r', box: { x, y, w, h } (0..1 of the overhead) })
-  function focus({ part, pin, box } = {}) {
+  // focus('raspberry-pi-4:1' | 'pca9685:SDA' | 'mg996r', opts) or focus({ part, pin, box }): a framed close-up; false if
+  // the part is not on the bench. The brain calls this for "can you zoom in here".
+  function focus(target, opts = {}) {
+    let { part, pin, box } = typeof target === 'string' ? { part: target.split(':')[0], pin: target.split(':').slice(1).join(':') || null } : target || {};
+    if (opts.box) box = opts.box;
+    if (!drawn(part)) return Promise.resolve(false);
     return serial(async () => {
       const o = drawn(part);
       if (!o) return false; // nothing drawn to look at: hold the shot, Bob's caption carries it
-      stopPT(); const shot = closeShot(o, pin, box);
+      stopPT(); cadGive(null); const shot = closeShot(o, pin, box);
       baseShot = shot; hideLabel(); macroTarget = 1; aimMacroLight(shot.aim);
       await shoot(shot, reduced ? 0 : 2.2, { stagger: 0.2 }); return true;
     });
@@ -1212,7 +1302,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (mover && ['place', 'attach', 'plug'].includes(action)) final = landing(mover, at, action, host);
     else if (mover && action === 'flip') { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI).multiply(mover.quaternion); final = grounded(mover, { p: mover.position.clone(), q }); }
     if (instant) { if (final) applyPose(mover, final); return; }
-    const side = handSide(W.az + user.az), pts = [at]; if (final) pts.push(handBox(mover).centre);
+    const side = handSide(W.az + viewer.az + user.az), pts = [at]; if (final) pts.push(handBox(mover).centre);
     macroTarget = 0; await shoot(handShot(pts, side), reduced ? 0 : 1.8, { stagger: 0.15 });
     if (final) return handCarry(action, mover, final, side);
     const gesture = action === 'flip' ? 'point' : action;
@@ -1255,7 +1345,10 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const y = toward.clone().sub(at).setY(0).normalize().negate(), x = y.clone().cross(UPV).normalize();
     return { p: at.clone().setY(PITCH / 2 + 0.0001), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y))) };
   }
-  const pinColour = (pin) => (/GND/i.test(pin) ? 0x1c1c1c : /VCC|V\+|5V|3V3|VIN/i.test(pin) ? 0xc8231d : /SDA/i.test(pin) ? 0xe0b81c : /SCL/i.test(pin) ? 0x1f8f45 : 0x2a64c8);
+  // One colour per wire so the eye can follow it: power red, ground black (its gloss reads grey), SDA yellow, SCL green;
+  // any other wire takes the next of blue, white, orange, purple.
+  const EXTRA_WIRE = [0x2366d8, 0xe8e8e2, 0xf07818, 0x7d3cc8]; let extraWire = 0;
+  const pinColour = (pin) => (/GND/i.test(pin) ? 0x202020 : /VCC|V\+|5V|3V3|3\.3V|VIN/i.test(pin) ? 0xd81f1f : /SDA/i.test(pin) ? 0xf0c419 : /SCL/i.test(pin) ? 0x1d9e48 : EXTRA_WIRE[extraWire++ % EXTRA_WIRE.length]);
   // ---------- wire physics: every lesson wire is a rope (ropes.js) pinned to the back of its housings ----------
   const ropes = []; const ROPE_STATE = { ms: 0 };
   const partFrames = new Map(); // part -> { m, inv, key }: its pose as the ropes last saw it
@@ -1342,7 +1435,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     R.tubes.forEach((T, j) => T.write(outs[j]));
   }
   function newRope(L, { ends, hosts, colours, length, ribbon = false, seed }) {
-    const n = ribbon ? 64 : 52, rope = new Rope({ n, length, radius: ribbon ? 0.0019 : WIRE_R, floorR: ribbon ? 0.0006 : WIRE_R, ends, hosts, seed, minBend: ribbon ? 0.01 : 0.008 });
+    const n = ribbon ? 64 : 52, rope = new Rope({ n, length, radius: ribbon ? 0.0019 : WIRE_R, floorR: ribbon ? 0.0006 : WIRE_R, ends, hosts, seed, minBend: ribbon ? 0.015 : 0.008 });
     const tubes = colours.map((col) => { const T = new Tube(wireMat(col), ribbon ? 0.0006 : WIRE_R, n, { per: 6, radial: 12 }); scene.add(T.mesh); return T; });
     const R = { rope, tubes, ribbon, sideOf: (v) => v.set(1, 0, 0) }; ropes.push(R); L.rope = R; return R;
   }
@@ -1360,9 +1453,11 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   // The MG996R's own lead: a flat brown-red-orange ribbon, 300 mm, out of the bottom edge of the case end away from the
   // output shaft, ending in a 3-pin female connector that lies on the mat beside the servo until a step plugs it in.
-  function ensureServoLeads() {
+  function ensureServoLeads(now = false) {
     for (const s of parts.values()) {
       if (s.userData.def.id !== 'mg996r' || !s.visible || !s.userData.hd || s.userData.lead) continue;
+      const still = s.userData.leadM ||= new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      if (!now && !still.equals(s.matrixWorld)) { still.copy(s.matrixWorld); continue; } // lay the lead only once the servo has come to rest
       const box = hostLocalBox(s, /case/i); if (box.isEmpty()) continue;
       const horn = anchorOf(s, 'horn'), hl = horn ? s.worldToLocal(horn.clone()) : box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), ax = size.x >= size.z ? 'x' : 'z', sgn = hl[ax] > c[ax] ? -1 : 1;
@@ -1371,15 +1466,19 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const p = new THREE.Vector3(), d = new THREE.Vector3(), end = () => { p.copy(exitL).applyMatrix4(s.matrixWorld); d.copy(dirL).transformDirection(s.matrixWorld); return { p, d }; };
       const e = end(), out = e.d.clone().setY(0).normalize(), perp = new THREE.Vector3(-out.z, 0, out.x);
       const mb = new THREE.Box3().setFromObject(mat), mc = mb.getCenter(new THREE.Vector3()); if (perp.dot(mc.clone().sub(e.p)) < 0) perp.negate(); // curls toward the middle of the mat
-      const walls = ropeObstacles().out;
-      const spot = e.p.clone().addScaledVector(out, 0.19).addScaledVector(perp, 0.1).setY(0);
-      spot.x = THREE.MathUtils.clamp(spot.x, mb.min.x + 0.03, mb.max.x - 0.03); spot.z = THREE.MathUtils.clamp(spot.z, mb.min.z + 0.03, mb.max.z - 0.03);
-      freeSpot(spot, walls, perp.clone().multiplyScalar(0.015));
+      // One lazy arc on the mat, leaving in the direction of the cable exit and curling toward the middle of the mat
+      // (or the other way if that side is blocked): the rope is laid exactly along it, so nothing is compressed into loops.
+      const walls = ropeObstacles().out, lead = 0.012, Larc = (0.3 - 2 * lead) * 0.985, turn = 2.0, rad = Larc / turn;
+      const arcFor = (sd) => { const pts = []; for (let i = 0; i <= 24; i++) { const th = (i / 24) * turn, q = e.p.clone().setY(0).addScaledVector(out, lead + rad * Math.sin(th)).addScaledVector(perp, sd * rad * (1 - Math.cos(th))); pts.push(q); } return pts; };
+      const blocked = (pts) => pts.filter((q) => q.x < mb.min.x + 0.02 || q.x > mb.max.x - 0.02 || q.z < mb.min.z + 0.02 || q.z > mb.max.z - 0.02 || walls.some((w) => { const l = q.clone().applyMatrix4(w.inv); return l.x > w.body.min.x - 0.006 && l.x < w.body.max.x + 0.006 && l.z > w.body.min.z - 0.006 && l.z < w.body.max.z + 0.006; })).length;
+      const A = arcFor(1), B = arcFor(-1), arc = blocked(B) < blocked(A) ? B : A;
+      const tan = arc[arc.length - 1].clone().sub(arc[arc.length - 2]).setY(0).normalize(), spot = arc[arc.length - 1].clone().addScaledVector(tan, HOUSING + lead); // the housing's back (where the ribbon leaves it) at the arc's end
       const L = lessonFor(`mg996r-lead:${s.name}`, 3); L.servo = s;
-      applyPose(L.a, lyingPose(spot, spot.clone().add(spot.clone().sub(e.p).setY(0)))); L.a.visible = true;
+      applyPose(L.a, lyingPose(spot, spot.clone().add(tan))); L.a.visible = true;
       const R = newRope(L, { ends: [housingEnd(L.a), end], hosts: [null, s], colours: [0xe5751f, 0xc8231d, 0x5a3420], length: 0.3, ribbon: true, seed: 5 });
       R.sideOf = (v) => v.set(1, 0, 0).transformDirection(L.a.matrixWorld);
-      s.userData.lead = L; layRope(R, perp);
+      { const r = R.rope; r.pins(); const path = arc.slice().reverse(); path[0] = new THREE.Vector3().fromArray(r.x, r.k * 3); path[path.length - 1] = new THREE.Vector3().fromArray(r.x, (r.n - 1 - r.k) * 3); r.lay(path, 1); settleRope(R, ropeObstacles().out); }
+      s.userData.lead = L;
     }
   }
   function lessonFor(key, n) {
@@ -1393,7 +1492,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (servo) {
       const ch = String(pin).replace(/-.*$/, ''), pw = anchorOf(host, `${ch}-PWM`), vp = anchorOf(host, `${ch}-V+`), gn = anchorOf(host, `${ch}-GND`);
       if (pw && gn) { at = vp || pw.clone().lerp(gn, 0.5); along = gn.clone().sub(pw).normalize(); }
-      ensureServoLeads(); L = servo.userData.lead; if (!L) return; start = L.a.getWorldPosition(new THREE.Vector3());
+      ensureServoLeads(true); L = servo.userData.lead; if (!L) return; start = L.a.getWorldPosition(new THREE.Vector3());
       L.rope.rope.hosts[0] = host;
       if (L.attached?.length) { L.attached = []; applyPose(L.a, lyingPose(start, start.clone().add(new THREE.Vector3(0, 0, 1)))); } // a replay starts from the mat
     } else {
@@ -1412,7 +1511,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       }
       layRope(L.rope);
     }
-    const final = femaleOn(host, at, along, n), side = handSide(W.az + user.az);
+    const final = femaleOn(host, at, along, n), side = handSide(W.az + viewer.az + user.az);
     if (instant) { applyPose(L.a, final); attach(L, L.a, host); layRope(L.rope); return; } // skipped: the wire is simply there, at rest
     macroTarget = 0; await shoot(handShot([at, L.a.getWorldPosition(new THREE.Vector3()), start], side), reduced ? 0 : 1.8, { stagger: 0.15 });
     await handCarry('plug', L.a, final, side);
@@ -1435,7 +1534,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
 
   // A built-in step (the demo build): the hand moves the real twin part to its mount, or does the move it names.
   async function handKit(sc, kind, side) {
-    const action = HAND_ACT[sc.action] || 'point', hs = handSide(W.az + user.az);
+    const action = HAND_ACT[sc.action] || 'point', hs = handSide(W.az + viewer.az + user.az);
     let shot = null; const work = (pts) => { if (roomy(baseShot)) return Promise.resolve(); shot = baseShot; return shoot(handShot(pts, hs), reduced ? 0 : 1.6, { stagger: 0.12 }); };
     const replay = async (x) => { if (x.userData.state === 'mounted') { await arc(x, x.userData.kitPose, { dur: 0.8, lift: 0.02 }); x.userData.state = 'kit'; } };
     if (kind === 'jumper' && sc.target) { // the red jumper, carried upright into its header socket
@@ -1513,7 +1612,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const active = tweens.size > 0 || handBusy || ropeBusy, springing = stepSprings(dt);
     if (ptOn && (active || move)) stopPT();
     if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
-    const mi = macroTarget * 0.018; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
+    const mi = macroTarget * 0.012; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
     if (!ptOn) evalCamera(t);
     const moved = camMoved();
     if (ptOn) { try { pt.renderSample(); } catch (e) { console.warn('twin: path tracer stopped', e?.message); ptFailed = true; stopPT(); } return; }
@@ -1556,7 +1655,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
 
   return {
-    ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, tour, setTheme, resize, dispose, available,
+    ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, resetView, tour, setTheme, resize, dispose, available, setViewer,
     get phase() { return phase; },
     debug: { ropes, ropeState: ROPE_STATE, scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
   };
