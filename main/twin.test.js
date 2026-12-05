@@ -20,8 +20,8 @@ try {
 const IMAGE = Buffer.from('not really a jpeg').toString('base64');
 const realFetch = global.fetch;
 function withEnv(env, fn) {
-  const keep = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY, HF_TOKEN: process.env.HF_TOKEN };
-  delete process.env.NVIDIA_API_KEY; delete process.env.HF_TOKEN;
+  const keep = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY, HF_TOKEN: process.env.HF_TOKEN, BOB_OFFLINE: process.env.BOB_OFFLINE };
+  delete process.env.NVIDIA_API_KEY; delete process.env.HF_TOKEN; delete process.env.BOB_OFFLINE;
   Object.assign(process.env, env);
   return Promise.resolve(fn()).finally(() => {
     for (const [k, v] of Object.entries(keep)) v === undefined ? delete process.env[k] : (process.env[k] = v);
@@ -52,6 +52,14 @@ test('invalid image input returns a sample without contacting a provider', () =>
   const r = await twin.build({ image: { unexpected: true } });
   assert.strictEqual(r.simulated, true);
   assert.match(r.error, /invalid image/);
+  assert.ok(r.glb);
+}));
+
+test('offline mode does not contact a 3D provider even when keys are configured', () => withEnv({ BOB_OFFLINE: '1', NVIDIA_API_KEY: 'test-key', HF_TOKEN: 'test-token' }, async () => {
+  global.fetch = () => { throw new Error('must not call the network'); };
+  const r = await twin.build({ image: IMAGE });
+  assert.strictEqual(r.simulated, true);
+  assert.match(r.error, /offline mode/);
   assert.ok(r.glb);
 }));
 
