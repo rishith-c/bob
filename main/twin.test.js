@@ -47,6 +47,14 @@ test('no keys: simulated sample GLB', () => withEnv({}, async () => {
   assert.strictEqual(typeof r.ms, 'number');
 }));
 
+test('invalid image input returns a sample without contacting a provider', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  global.fetch = () => { throw new Error('must not call the network'); };
+  const r = await twin.build({ image: { unexpected: true } });
+  assert.strictEqual(r.simulated, true);
+  assert.match(r.error, /invalid image/);
+  assert.ok(r.glb);
+}));
+
 test('live success is cached by image sha1', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
   const glb = Buffer.from('glTF-fake-model').toString('base64');
   let calls = 0;

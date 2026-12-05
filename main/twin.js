@@ -107,6 +107,7 @@ async function build({ image } = {}) {
   const nvidia = process.env.NVIDIA_API_KEY;
   const hf = process.env.HF_TOKEN;
   if (!image) return done(simulated('no image'));
+  if (typeof image !== 'string') return done(simulated('invalid image'));
   if (!nvidia && !hf) return done(simulated('no NVIDIA_API_KEY or HF_TOKEN set: showing the sample model'));
 
   const key = crypto.createHash('sha1').update(image).digest('hex');
