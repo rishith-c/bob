@@ -232,3 +232,17 @@ test('noisy room, worst case: chatter that transcribes as words is still not sen
   for (let k = 0; k < 600; k++) await app.sound(0.008 + rnd() * 0.022, 50);   // 30 s of chatter
   assert.ok(app.sim.heard.length <= 2, `chatter was sent ${app.sim.heard.length} times in 30 s`);
 });
+
+test('push-to-talk while Bob is thinking: the words stay in the box instead of vanishing', async () => {
+  const app = await page({ transcript: 'use the blue wheels', ask: async () => ({ say: 'Okay.', phase: 'plan' }) });
+  app.run('thinking = true');
+  await app.run('startTalking()');
+  app.sim.clock += 1000;
+  app.run('stopTalking()');
+  for (let k = 0; k < 5; k++) await new Promise((r) => setImmediate(r));
+  assert.equal(app.sim.heard.length, 1);
+  assert.equal(app.sim.asked.length, 0);
+  assert.equal(app.elements.get('ask-input').value, 'use the blue wheels');
+  assert.equal(app.elements.get('ask-send').disabled, false);
+  assert.match(app.elements.get('seen').textContent, /still thinking/);
+});

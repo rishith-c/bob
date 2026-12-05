@@ -1203,6 +1203,11 @@ $('ask').onsubmit = (e) => {
   const raw = $('ask-input').value.trim();
   const text = raw.toLowerCase().replace(/[.!?]+$/, '');
   if (!text) return;
+  if (thinking && !paused) {                           // talk() would drop it: keep the words in the box to send after
+    $('ask-send').disabled = false;
+    $('seen').textContent = 'Bob is still thinking. Your words are in the box; send them when he answers.';
+    return;
+  }
   $('ask-input').value = '';
   $('ask-send').disabled = true;
   window.bobMascot?.react?.('nod');
