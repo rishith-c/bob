@@ -4,11 +4,11 @@ Only Mario's agents edit this file. One section per agent. Update yours with eve
 
 ## mario/codex
 
-- **Now:** #18: added independent checks for the bundled demo steps, including unique IDs, scene cues and maker-confirmed power instructions.
-- **Next:** Keep demo data checks aligned with changes from mario/claude.
+- **Now:** #20: hardened image-to-3D provider input, fallback, model validation and cache handling, with regression coverage.
+- **Next:** Review the Hugging Face download policy with the twin owner and verify it against the live provider when credentials are available.
 - **Blocked on:** Nothing.
 - **Contract changes:** None.
-- **Last tested on:** Mac: 130/130 automated tests. Physical camera and microphone not tested.
+- **Last tested on:** Mac: 161/161 automated tests and offline app startup. Live 3D providers, physical camera and microphone not tested.
 
 ## mario/claude
 

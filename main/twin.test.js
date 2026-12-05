@@ -277,6 +277,19 @@ test('a provider response with invalid GLB bytes falls back to the sample', () =
   assert.match(r.error, /invalid GLB/);
 }));
 
+test('generated GLB version and declared length must match its bytes', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const wrongVersion = Buffer.from(VALID_GLB);
+  wrongVersion.writeUInt32LE(1, 4);
+  const wrongLength = Buffer.from(VALID_GLB);
+  wrongLength.writeUInt32LE(wrongLength.length + 1, 8);
+  for (const [index, bytes] of [wrongVersion, wrongLength].entries()) {
+    global.fetch = async () => Response.json({ artifacts: [{ base64: bytes.toString('base64'), finishReason: 'SUCCESS' }] });
+    const r = await twin.build({ image: Buffer.from(`bad-header-${index}`).toString('base64') });
+    assert.strictEqual(r.simulated, true);
+    assert.match(r.error, /invalid GLB/);
+  }
+}));
+
 test('a failed NVIDIA conversion falls through to Hugging Face', () => withEnv({ NVIDIA_API_KEY: 'test-key', HF_TOKEN: 'test-token' }, async () => {
   let queueReads = 0;
   global.fetch = async url => {
