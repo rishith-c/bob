@@ -4,8 +4,8 @@ Only Varun's agents edit this file. One section per agent. Update yours with eve
 
 ## varun/claude
 
-- **Now:** VOICE DONE (user-tested on Windows). Bob gives layout advice before step 1 (move parts that touch or sit too far for the wires, or keep them; 6174213). tools/gravitycheck.js checks the twin against gravity (d2bab1e); its findings and real wire sizes are on #13 for the rope-sim wires. #13 5b + 3 landed on main (d8ee23a). Live desk measured: moves land 78 ms after the stop, adds 54 ms, removals 0.56 s.
+- **Now:** VOICE DONE (user-tested on Windows). Databricks assembly log (#17, f9eeb53): one row per step check plus plan/done rows, local JSONL first, then via the Supabase function `log` (deployed; waiting on Databricks secrets). Twin physics: gravitycheck 16/16 clean (2344fab). Layout advice before step 1 (6174213).
 - **Next:** whatever #13 or the team hands me before the 16:00 freeze.
 - **Blocked on:** nothing.
-- **Contract changes:** none to window.bob. main.js: think() routes text turns to main/agent.js when Claude Code isn't installed; Supabase function `agent` added.
-- **Last tested on:** win: 110/110 tests, live agent runs, scene checks in web/scene/dev.html. Needs the Mac mic pass.
+- **Contract changes:** none to window.bob. main.js: think() routes to main/agent.js without Claude Code; bob:look and bob:ask also log to main/assembly.js. Supabase functions `agent` and `log` added.
+- **Last tested on:** win: 121/121 tests, live agent runs, scene checks in web/scene/dev.html, live `log` function (503 without secrets, as designed). Needs the Mac mic pass.
