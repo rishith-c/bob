@@ -1300,7 +1300,7 @@ async function apply(r, fromImage = false) {
   }
   if (r.say) { caption(r.say); voice(r.say); } else { early = null; settleBob(); }
   if (phase === 'build' && r.say && steps[i]) $('seen').textContent = steps[i].say;   // Bob's words big, the step below
-  if (action === 'inventory' && !fromImage) runInventory();
+  if (action === 'inventory' && !fromImage && !r.inventory) runInventory();   // the reply already looked: no second look
 }
 
 function showStep(line) {
