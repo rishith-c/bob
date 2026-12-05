@@ -12,6 +12,22 @@ that view to understand the build and talks the maker through it one step at a t
 - One-liner: Bob sees your workbench from above and talks you through the build.
 - The full product and design brief is in [`docs/brief.md`](docs/brief.md). Read it before you build UI or voice lines.
 
+## The experience: one immersive flow
+
+Bob is **one** immersive, voice-first experience, not a dashboard. A photoreal 3D workbench fills the window, Bob the
+mascot is its face, and captions sit low and centered so it all works with the sound off.
+
+1. **Plan:** you talk to Bob (ElevenLabs voice in and out). Bob's brain is **Claude Code** (`main/brain.js`,
+   `bob.ask`). It asks one or two focused questions and settles a plan for your project.
+2. **"Help me build it":** the camera turns on and Bob asks you to lay out your parts.
+3. **Inventory:** Bob looks at the overhead frame, names each part, and each one materializes as its photoreal 3D
+   twin at its real spot on the bench (`twinScene.placeParts`). Bob says what's missing, and asks when it's unsure.
+4. **Build:** one spoken step at a time. The 3D twin flies to each part and shows it attaching, then the GPIO jumper
+   macro shot. Hints get shorter as you get steps right ("AI you need less over time").
+
+Everything has a simulated path (scripted brain, sample frame, bundled parts), so the full flow demos with no keys and
+no network.
+
 ## The hackathon (Sapiens, Sat 2026-12-05, Entrepreneurs First, 501 Folsom St SF)
 
 | Time | What |
@@ -110,6 +126,7 @@ Until Mario arrives, whoever is free takes `demo/`.
 main/main.js      Electron main process: window, camera and mic permission, IPC. Reads .env. Keys stay here.
 main/preload.js   THE shared contract: the only bridge from the page to main (window.bob)
 main/vision.js    vision lane: look({ image, step: { id, say, check } }) -> { seen, confident, ask?, simulated }
+main/brain.js     brain (Rishith): ask({ text?, image? }) -> { say, phase, action?, plan?, inventory?, simulated, ms } via local Claude Code
 main/twin.js      3D twin lane: build({ image }) -> { glb: base64 | null, source, simulated, ms }
 web/scene/        three.js digital-twin scene (ES modules, no build step), vendored three in web/vendor/
 main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
@@ -122,7 +139,7 @@ web/assets/       bob-mascot.png: the transparent mascot (original art)
 
 - **API keys live only in `main/`**, read from `.env` (gitignored; copy `.env.example`). Never put a key in `web/`, a
   commit, a screenshot or the chat. `web/` reaches the internet only through `window.bob`.
-- **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `twin({ image })`, `look({ image, step })` where `step`
+- **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `ask({ text?, image? })`, `twin({ image })`, `look({ image, step })` where `step`
   is the full `{ id, say, check }` object, and `speak({ text })`.
   To add a call, add it in `preload.js` and `main.js` in the same commit and tell the team.
 - **Simulated mode must always work.** With no camera, no keys or no network, the app runs on canned answers and
