@@ -107,3 +107,11 @@ test('the parts in the plan bring the brain lane\'s datasheet facts and recipe w
   assert.equal(heard[2], 'ok');                                           // once per part, not every turn
   require('./brain').reset();
 });
+
+test('room chatter the agent ignores: Bob stays quiet and keeps the phase', async () => {
+  let said = 0;
+  reply = (text) => (/pizza/.test(text) ? JSON.stringify({ say: '', ignore: true }) : JSON.stringify({ say: 'A boat! Who steers it?', phase: 'plan' }));
+  await agent.ask({ text: 'I want to build a boat' });
+  const r = await agent.ask({ text: 'and then he said the pizza was cold' }, { onSay: () => { said++; } });
+  assert.deepEqual([r.say, r.ignored, r.phase, said], ['', true, 'plan', 0]);
+});

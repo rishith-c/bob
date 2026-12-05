@@ -123,7 +123,7 @@ async function turn(text, onSay) {
   // The agent should answer in Bob's JSON. If it answered in plain words, speak those words and keep the phase.
   const out = normalizeReply(extractJson(reply), lastPhase) || normalizeReply({ say: reply }, lastPhase);
   if (!out) throw new Error('agent gave no answer');
-  if (!spoke) onSay?.(out.say);
+  if (!spoke && out.say) onSay?.(out.say);           // an ignored turn (room chatter) says nothing
   if (out.inventory && Array.isArray(out.inventory.seen)) noteParts(out.inventory.seen);
   if (out.plan && Array.isArray(out.plan.parts)) noteParts(out.plan.parts);
   return out;
