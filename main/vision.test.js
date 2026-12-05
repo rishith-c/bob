@@ -62,6 +62,9 @@ test('vision boundary and failure handling', async (t) => {
       assert.equal(body.store, false);
       assert.equal(body.input[1].data, image);
       assert.match(body.input[0].text, /two holes face up/);
+      // Same contract as Claude's eyes: a clear look carries no question, so Gemini never forces Continue anyway.
+      assert.match(body.input[0].text, /leave ask empty/);
+      assert.doesNotMatch(body.input[0].text, /Even when confident, ask/);
       assert.ok(options.signal);
       return { ok: true, json: async () => ({ outputs: [{ type: 'text',
         text: JSON.stringify({ seen: 'The bracket holes are visible.', confident, ask: '' }) }] }) };
