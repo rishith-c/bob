@@ -25,14 +25,23 @@ const TEAM_PROJECT = 'https://dqqsnrliexruoyspxmnf.supabase.co';
 const supabaseUrl = () => (process.env.SUPABASE_URL ?? TEAM_PROJECT).replace(/\/+$/, '');
 
 // The laptop's GitHub login, read once from the gh CLI. On a Mac app opened from Finder, PATH lacks Homebrew, so
-// the usual install locations are tried too. Never logged; only sent to our own function over HTTPS.
+// the usual install locations for this platform are tried too. Never logged; only sent to our own function over HTTPS.
+function ghCandidates(platform = process.platform, env = process.env, home = require('os').homedir()) {
+  const path = require('path');
+  if (platform === 'win32') {
+    const p = path.win32;
+    return ['gh', p.join(env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI', 'gh.exe'),
+      ...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, 'Programs', 'GitHub CLI', 'gh.exe')] : [])];
+  }
+  return ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh', path.posix.join(home, '.local', 'bin', 'gh')];   // darwin, linux
+}
 let ghToken;
 function githubToken() {
   if (process.env.GITHUB_TOKEN !== undefined) return process.env.GITHUB_TOKEN || null;
   if (ghToken !== undefined) return ghToken;
   const { execFileSync } = require('child_process');
   ghToken = null;
-  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh', 'C:\\Program Files\\GitHub CLI\\gh.exe']) {
+  for (const gh of ghCandidates()) {
     try {
       const t = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
       if (t) { ghToken = t; break; }
@@ -241,4 +250,4 @@ async function warm(lines = [], { slow = false } = {}) {
   return ready;
 }
 
-module.exports = { speak, listen, live, warm, spoken, pieces, edge, sharedReady: shared, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };
+module.exports = { speak, listen, live, warm, spoken, pieces, edge, sharedReady: shared, _ghCandidates: ghCandidates, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };

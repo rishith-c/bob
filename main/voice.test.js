@@ -155,6 +155,16 @@ test('shared keys via GitHub: with no team token, the laptop GitHub login is sen
   assert.equal(req.init.headers['x-bob-token'], undefined);
 });
 
+test('gh lookup: tries PATH first, then this platform\'s install locations only', () => {
+  assert.deepEqual(voice._ghCandidates('darwin', {}, '/Users/me'),
+    ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/Users/me/.local/bin/gh']);
+  assert.deepEqual(voice._ghCandidates('linux', {}, '/home/me'),
+    ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/home/me/.local/bin/gh']);
+  assert.deepEqual(voice._ghCandidates('win32', { ProgramFiles: 'D:\\Apps', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, 'C:\\Users\\me'),
+    ['gh', 'D:\\Apps\\GitHub CLI\\gh.exe', 'C:\\Users\\me\\AppData\\Local\\Programs\\GitHub CLI\\gh.exe']);
+  assert.deepEqual(voice._ghCandidates('win32', {}, 'C:\\Users\\me'), ['gh', 'C:\\Program Files\\GitHub CLI\\gh.exe']);
+});
+
 test('spoken: markdown, links, code and emoji are not read aloud; long replies stop at a sentence', () => {
   assert.equal(voice.spoken('**Plug** the `red` wire into [pin 9](https://x.io) 🔌'), 'Plug the red wire into pin 9');
   assert.equal(voice.spoken('Steps:\n- First one.\n2. Second one.\n```js\ncode()\n```'), 'Steps: First one. Second one.');
