@@ -152,7 +152,7 @@ app.whenReady().then(async () => {
   voice.warm([
     'Hi, I am Bob. What are we building today?',
     'What are we building today?',
-    'That is the whole chassis. Check every screw yourself before you connect the battery.',
+    'That\'s the whole sample robot chassis. When you\'re done testing, unplug the motor power first, then the board.',
     ...(() => { try { return require('../demo/steps.json').map((s) => s.say); } catch { return []; } })(),
   ]).then((n) => n && console.log(`voice: ${n} lines ready`));
 

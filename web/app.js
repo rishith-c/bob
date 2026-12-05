@@ -1198,7 +1198,7 @@ function advanceStep(local = false) {
   if (!sampleBuild && !local && window.bob.ask) return talk('done, next step', true);   // Bob's brain says the next step
   if (i < steps.length - 1) { i++; rightInARow++; return showStep(); }
   setPhase('done');
-  say(`That's the whole ${lower(plan?.title || 'build')}. Check every screw yourself before you connect the battery.`);
+  say(`That's the whole ${lower(plan?.title || 'build')}. When you're done testing, unplug the motor power first, then the board.`);
 }
 
 // Bob looks while vision works, then tilts his head and asks when he is not sure.
