@@ -487,22 +487,33 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
 
   // Entrance: a part settles onto the mat where it lies (scale 0.96 to 1, opacity 0 to 1, 350 ms), its shadow growing in.
   function materials(o) { const out = []; o.traverse((m) => { if (m.isMesh) out.push(m.material); }); return out; }
+  // Fades can overlap (a tracked part drops off the list and comes back a moment later). Each develop/vanish takes a
+  // fresh token: the newest one takes over from the level the part had reached, and an older one never lands its
+  // ending (no part left invisible while it's seen, or half see-through for good). A leaving part is 'hidden' at once,
+  // so whoever sees it again just develops it, and it comes straight back from where its fade-out had got to.
+  const fadeLevel = (o, mats, e) => { o.userData.appear = e; mats.forEach((m) => (m.opacity = m.userData.op * e)); o.scale.setScalar(0.96 + 0.04 * e); syncContact(o); syncGhost(o); };
+  const fadeMats = (objs) => { const mats = [...new Set(objs.flatMap(materials))]; mats.forEach((m) => { m.userData.op ??= m.opacity; m.userData.tr ??= m.transparent; m.transparent = true; }); return mats; }; // the model's own opacity, kept from the first fade
   async function develop(o, delay = 0, extra = []) {
     if (o.userData.state !== 'hidden') return;
-    o.userData.state = 'kit'; await wait(delay);
-    const objs = [o, ...extra]; const mats = [...new Set(objs.flatMap(materials))];
-    mats.forEach((m) => { m.userData.op ??= m.opacity; m.userData.tr ??= m.transparent; m.transparent = true; m.opacity = 0; }); // the model's own opacity, kept from the first fade (fades can overlap)
-    objs.forEach((x) => (x.visible = true)); o.userData.appear = 0; o.scale.setScalar(0.96);
-    await tween(0.35, (s) => { const e = ease.out(s); mats.forEach((m) => (m.opacity = m.userData.op * e)); o.scale.setScalar(0.96 + 0.04 * e); o.userData.appear = e; syncContact(o); syncGhost(o); });
+    const t = (o.userData.fade = (o.userData.fade || 0) + 1), live = () => t === o.userData.fade;
+    o.userData.state = 'kit'; await wait(delay); if (!live()) return;
+    const objs = [o, ...extra], mats = fadeMats(objs), from = o.visible ? clamp01(o.userData.appear ?? 1) : 0;
+    objs.forEach((x) => (x.visible = true)); fadeLevel(o, mats, from);
+    await tween(0.35 * (1 - from), (s) => { if (live()) fadeLevel(o, mats, from + (1 - from) * ease.out(s)); });
+    if (!live()) return;
     mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; }); o.scale.setScalar(1); o.userData.appear = 1; syncContact(o); syncGhost(o);
   }
   async function vanish(o, extra = []) {
     if (o.userData.state === 'hidden') return;
-    const objs = [o, ...extra], mats = [...new Set(objs.flatMap(materials))];
-    mats.forEach((m) => { m.userData.op ??= m.opacity; m.userData.tr ??= m.transparent; m.transparent = true; });
-    await tween(0.5, (s) => mats.forEach((m) => (m.opacity = m.userData.op * (1 - s))));
-    objs.forEach((x) => (x.visible = false)); mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; });
+    const t = (o.userData.fade = (o.userData.fade || 0) + 1), live = () => t === o.userData.fade;
     o.userData.state = 'hidden';
+    const objs = [o, ...extra];
+    if (!o.visible) { objs.forEach((x) => (x.visible = false)); o.userData.appear = 0; return; } // still waiting to develop: nothing to fade
+    const mats = fadeMats(objs), from = clamp01(o.userData.appear ?? 1);
+    await tween(0.5 * from, (s) => { if (live()) fadeLevel(o, mats, from * (1 - s)); });
+    if (!live()) return;
+    objs.forEach((x) => (x.visible = false)); mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; });
+    o.scale.setScalar(1); o.userData.appear = 0; syncContact(o); syncGhost(o);
   }
   const extrasFor = (key) => (key.startsWith('jumper:') ? [jumperA[+key.split(':')[1]]] : key === 'redjumper' ? [redB] : []);
 
@@ -512,6 +523,16 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // Pin anchors: manifest anchors (GLB coordinates) or empty nodes named 'anchor:5V' / 'pin_5V' inside the GLB.
   const libUrl = params.get('manifest') ? new URL(params.get('manifest'), location.href).href : here('../../library/manifest.json') /* ?manifest= for look-dev only */, libDone = new Map(); let libText = '', libTimer = 0;
   const pinKey = (n) => String(n).toUpperCase().replace(/^(ANCHOR|PIN)[:_\-\s]*/, '').replace(/[^A-Z0-9.]/g, '');
+  // Each model file is fetched and parsed once; every copy of the part (a 2nd MG996R, a part seen again) clones it,
+  // so it appears at once instead of re-parsing megabytes. A new version of the file replaces the cached one.
+  const glbs = new Map(); // file url -> { v, promise of gltf }
+  function glbFor(loader, file, entry) {
+    const v = String(entry.version || entry.sha256 || entry.mtime || ''), hit = glbs.get(file);
+    if (hit && hit.v === v) return hit.p;
+    const p = loader.loadAsync(file + '?v=' + encodeURIComponent(v));
+    glbs.set(file, { v, p }); p.catch(() => { if (glbs.get(file)?.p === p) glbs.delete(file); }); // a failed load is tried again next time
+    return p;
+  }
   let libChain = Promise.resolve();
   function loadLibrary() { return (libChain = libChain.then(loadLibraryNow, loadLibraryNow)); } // one load at a time: overlapping loads fitted a model twice
   async function loadLibraryNow() {
@@ -527,7 +548,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const targets = libDone.get(entry.id) === sig ? all.filter((o) => !o.userData.hd) : all;
       if (!targets.length) return;
       try {
-        const g = await loader.loadAsync(new URL(entry.file || entry.glb, libUrl).href + '?v=' + encodeURIComponent(entry.version || entry.sha256 || entry.mtime || ''));
+        const g = await glbFor(loader, new URL(entry.file || entry.glb, libUrl).href, entry);
         for (const o of targets) { fitInto(o.userData.inner, g.scene.clone(true), entry); if (Array.isArray(entry.front)) o.userData.front = new THREE.Vector3(...entry.front); o.userData.hd = true; o.userData.inner.visible = true; fresh.push(o); }
         libDone.set(entry.id, sig);
       } catch (e) { console.warn('twin: library part skipped', entry.id, e?.message); }
