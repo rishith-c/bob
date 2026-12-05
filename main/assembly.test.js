@@ -163,3 +163,11 @@ test('a read-only SQL token: off for the run, and the warning says what to do', 
 test('heads-ups only count real desks: simulated eyes and live-test rows are filtered in the SQL', () => {
   assert.match(assembly._internal.insightsSql('t'), /NOT IN \('simulated', 'live-test'\)[\s\S]*NOT IN \('simulated', 'live-test'\)/);
 });
+
+test('tools/databricks-check.cjs test builds are rows the log function accepts, all marked live-test', () => {
+  const rows = require('../tools/databricks-check.cjs').testBuilds(0);
+  assert.equal(rows.length, 19);
+  assert.ok(rows.every((r) => r.project === 'bob-livetest' && ['plan', 'check', 'done'].includes(r.kind)));
+  assert.ok(rows.filter((r) => r.kind === 'check').every((r) => r.eyes === 'live-test' && r.step_id.startsWith('lt-')));
+  assert.ok(rows.every((r) => Object.keys(r).every((k) => k in assembly._internal.COLUMNS)));
+});
