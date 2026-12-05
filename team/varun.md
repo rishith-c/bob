@@ -4,8 +4,8 @@ Only Varun's agents edit this file. One section per agent. Update yours with eve
 
 ## varun/claude
 
-- **Now:** voice (#3, claimed). ElevenLabs streaming TTS in main/voice.js, then bob.listen push-to-talk (Speech to Text), then barge-in.
-- **Next:** wire the 'ended' signal for the mascot, then a slow-down rate and repeat.
-- **Blocked on:** ElevenLabs API key and voice ID in .env on Varun's machine (setting up now).
-- **Contract changes:** none yet. bob.listen({ audio }) -> { text } is coming in one commit labelled contract.
-- **Last tested on:** n/a. The robot-arm scene (#5) is dropped and was never pushed.
+- **Now:** voice is live (#3). speak: ElevenLabs Eleven v4 Turbo (Flash v2.5 fallback), Bob's voice is "Lia", ~0.9 s per sentence, repeats cached. listen: Scribe v3 (v2 fallback), ~0.5 s. Push-to-talk: hold Space or hold the mic; barge-in stops Bob; transcript goes the same route as typing.
+- **Next:** true streaming playback (first audio before the whole clip), a "hold Space to talk" hint for the UI lane, voice lines tuned for the build.
+- **Blocked on:** nothing. Keys are in Varun's .env only; the Mac needs its own ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID to go live.
+- **Contract changes:** bob.listen({ audio, mime? }) -> { text | null, simulated }; speak({ text, slow? }) (64bd1ba).
+- **Last tested on:** win: 7 voice unit tests + Aarav's 5 camera tests pass; live ElevenLabs round trip; Electron end to end with a fake mic (hold Space -> transcript -> brain -> spoken reply).
