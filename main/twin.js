@@ -59,7 +59,8 @@ async function gradioQueue(fnIndex, data, session, headers, signal) {
   const text = await sse.text(); // the server closes the stream after process_completed
   for (const line of text.split('\n')) {
     if (!line.startsWith('data:')) continue;
-    const msg = JSON.parse(line.slice(5));
+    let msg;
+    try { msg = JSON.parse(line.slice(5)); } catch { continue; }
     if (msg.msg === 'process_completed') {
       if (msg.success) return msg.output.data;
       throw new Error(`hf ${(msg.output && msg.output.error) || msg.title || 'error'}`);
