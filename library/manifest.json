@@ -1,0 +1,30 @@
+[
+ {
+  "id": "mg996r",
+  "name": "TowerPro MG996R servo",
+  "category": "actuator",
+  "dims_mm": [
+   106.54,
+   48.14,
+   48.28
+  ],
+  "body_dims_mm": [
+   40.7,
+   19.7,
+   42.9
+  ],
+  "file": "parts/mg996r.glb",
+  "bytes": 6075964,
+  "source_url": "build123d model from the MG996R datasheet envelope (library/src/mg996r.py); step.parts has no MG996R (searched MG996R, MG996, TowerPro)",
+  "license": "original model, same license as this repo",
+  "frame": "GLB metres, Y up, origin bottom-centre of the whole part incl. the coiled 300 mm lead on the -X side; the servo body is the +X end",
+  "anchors": {
+   "horn": [
+    0.035633,
+    0.048142,
+    0.001249
+   ]
+  },
+  "thumb": "thumbs/mg996r.png"
+ }
+]

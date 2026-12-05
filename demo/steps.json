@@ -1,6 +1,13 @@
 [
-  { "id": "power", "say": "Before we start, unplug the battery and set it aside.", "check": "battery disconnected and away from the chassis" },
-  { "id": "plate", "say": "Put the chassis plate flat, with the motor cutouts facing you.", "check": "plate flat, cutouts toward the maker" },
-  { "id": "bracket", "say": "Turn the bracket so the two holes face up.", "check": "bracket holes facing up" },
-  { "id": "motor", "say": "Slide the left motor into the bracket, shaft pointing out.", "check": "left motor seated, shaft outward" }
+  {"id": "power", "say": "Before we start, unplug the battery and set it aside.", "check": "battery disconnected and away from the chassis", "scene": {"part": "battery", "action": "place", "shot": "overview"}},
+  {"id": "plate", "say": "Put the chassis plate flat, with the motor cutouts facing you.", "check": "plate flat, cutouts toward the maker", "scene": {"part": "plate", "action": "place", "shot": "overview"}},
+  {"id": "bracket", "say": "Turn the bracket so the two holes face up.", "check": "bracket holes facing up", "scene": {"part": "bracket", "side": "left", "action": "flip", "shot": "close"}},
+  {"id": "motor", "say": "Slide the left motor into the bracket, shaft pointing out.", "check": "left motor seated, shaft outward", "scene": {"part": "motor", "side": "left", "action": "attach", "shot": "close"}},
+  {"id": "screws", "say": "Push two screws through the motor and the bracket, then tighten them.", "check": "two screws through the left motor and bracket, tight", "scene": {"part": "screw", "side": "left", "action": "screw", "shot": "close"}},
+  {"id": "wheel", "say": "Press the wheel onto the motor shaft, flat side to flat side.", "check": "left wheel fully on the shaft", "scene": {"part": "wheel", "side": "left", "action": "attach", "shot": "orbit"}},
+  {"id": "driver", "say": "Set the driver board between the motors, pin row toward the back.", "check": "driver board on its standoffs, logic pins toward the back", "scene": {"part": "driver", "action": "place", "shot": "orbit"}},
+  {"id": "cable", "say": "Push the left motor wires into the driver terminal and tighten it.", "check": "both left motor wires clamped in the driver terminal", "scene": {"part": "cable", "side": "left", "action": "plug", "shot": "close"}},
+  {"id": "pi", "say": "Set the Raspberry Pi on the four brass standoffs, pin header on the right.", "check": "Pi resting on all four standoffs, GPIO header on the right", "scene": {"part": "pi", "action": "place", "shot": "orbit"}},
+  {"id": "jumpers", "say": "Connect driver IN1 to IN4 to Pi pins 11, 13, 15 and 16.", "check": "four jumpers from driver IN1 to IN4 onto Pi pins 11, 13, 15 and 16", "scene": {"part": "jumper", "action": "plug", "shot": "close"}},
+  {"id": "uno5v", "say": "Take a red jumper and push it into pin 5V on the Arduino header, the one next to GND.", "check": "red jumper fully seated in the Arduino 5V header pin", "scene": {"part": "jumper", "action": "plug", "shot": "close", "target": "arduino-uno:5V"}}
 ]

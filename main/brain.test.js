@@ -127,7 +127,7 @@ test('validation drops bad fields and clamps coordinates', async () => {
   assert.deepEqual(r.plan.parts, ['tt-motor']);
   assert.equal(r.plan.steps.length, 1);
   assert.deepEqual(r.plan.steps[0].scene, { part: 'battery-pack', action: 'inspect', shot: 'top' });
-  assert.deepEqual(r.inventory.seen, [{ id: 'tt-motor', label: 'tt-motor', x: 1, y: 0, angle: 45, confidence: 1 }]);
+  assert.deepEqual(r.inventory.seen, [{ id: 'tt-motor', label: 'tt-motor', x: 1, y: 0, w: 0, h: 0, angle: 45, face: 'top', confidence: 1 }]);
   assert.deepEqual(r.inventory.missing, ['jumper']);
   assert.equal(r.inventory.ask, 'Turn it?');
   brain.reset();

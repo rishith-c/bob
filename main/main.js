@@ -18,6 +18,7 @@ const vision = require('./vision');
 const voice = require('./voice');
 const twin = require('./twin');
 const brain = require('./brain'); // brain lane: the user's local Claude Code
+const pose = require('./pose');   // exact part position and angle from the camera pixels
 
 // Image helpers for Bob's eyes: send Claude a shrunk whole frame, then a full-resolution crop of the spot that matters.
 const frames = {
@@ -28,11 +29,11 @@ const frames = {
     if (!width || s >= 1) return b64;
     return img.resize({ width: Math.round(width * s), height: Math.round(height * s), quality: 'best' }).toJPEG(85).toString('base64');
   },
-  crop(b64, box) {
+  crop(b64, box, pad = 0.25) {
     const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
     const { width, height } = img.getSize();
     if (!width) return null;
-    const pad = 0.25; // keep some context around the spot
+    // pad keeps some context around the spot
     const x0 = Math.max(0, box.x - box.w * pad), y0 = Math.max(0, box.y - box.h * pad);
     const x1 = Math.min(1, box.x + box.w * (1 + pad)), y1 = Math.min(1, box.y + box.h * (1 + pad));
     const rect = { x: Math.round(x0 * width), y: Math.round(y0 * height),
@@ -74,7 +75,42 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
   ipcMain.handle('bob:listen', (_e, req) => voice.listen(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
-  ipcMain.handle('bob:ask', (e, req) => brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } }));
+  ipcMain.handle('bob:ask', async (e, req) => {
+    const r = await brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } });
+    // Claude says what each part is and roughly where; the pixels say exactly where and at what angle; then Claude
+    // looks at a full-resolution close-up of each part to settle which model it is, which face is up and its heading.
+    if (r.inventory?.seen?.length && typeof req?.image === 'string') {
+      try {
+        const b64 = req.image.replace(/^data:image\/jpeg;base64,/, '');
+        const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+        const { width, height } = img.getSize();
+        if (width) {
+          const bmp = { data: img.toBitmap(), width, height };
+          const first = pose.refine(bmp, r.inventory.seen);
+          let seen = first.seen;
+          const mm = first.scale?.mmPerFrameWidth;
+          if (!r.simulated) {
+            const crops = seen.map((p) => {
+              const side = Math.max(p.w || 0.08, 0.05) * 1.5;            // fraction of the frame width, square in pixels
+              const box = { x: p.x - side / 2, y: p.y - (side * width / height) / 2, w: side, h: side * width / height };
+              return { id: p.id, ...(mm && p.measured ? { mm: [Math.round(p.w * mm), Math.round(p.h * mm)] } : {}), image: frames.crop(b64, { x: Math.max(0, box.x), y: Math.max(0, box.y), w: box.w, h: box.h }, 0) };
+            });
+            const more = await brain.detail(crops);
+            if (more) seen = seen.map((p, i) => ({ ...p, ...more[i] }));
+          }
+          Object.assign(r.inventory, pose.refine(bmp, seen));
+        }
+      } catch (err) { console.warn('pose: could not measure the frame:', err.message); }
+    }
+    return r;
+  });
+  // Live tracking, no AI: { data (RGBA bytes), width, height, seen } -> { seen, scale? } with fresh x, y, angle.
+  ipcMain.handle('bob:track', (_e, req) => {
+    const { data, width, height, seen } = req || {};
+    if (!data || !Number.isInteger(width) || !Number.isInteger(height) || data.byteLength !== width * height * 4 ||
+        !Array.isArray(seen) || seen.length > 40) return { seen: Array.isArray(seen) ? seen : [] };
+    return pose.refine({ data, width, height }, seen);
+  });
   ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); });
   brain.warm();
   // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.

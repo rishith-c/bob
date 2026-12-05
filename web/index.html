@@ -34,12 +34,15 @@
     <div id="vision-empty" class="cam-empty">
       <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="13" height="11" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg>
       <p id="camera-status" class="status">Camera off</p>
+      <span id="cam-short" class="cam-short">Camera off</span>
       <button id="cam-start" class="btn">Turn on camera</button>
       <button id="vision-demo" type="button">Use sample bench</button>
     </div>
     <span id="hero-note" class="chip"></span>
   </section>
 
+  <!-- Bob and his line read as one group: Bob above it while planning, beside it after that. -->
+  <div class="group">
   <div class="bob" id="bob" data-state="idle" aria-hidden="true">
     <div class="bob-tilt"><div class="bob-body">
       <img src="assets/bob-mascot.png" alt="" draggable="false">
@@ -50,7 +53,6 @@
         </g></g>
       </svg>
     </div></div>
-    <div class="bob-shadow"></div>
   </div>
 
   <section class="caption" id="guide">
@@ -69,6 +71,7 @@
       <button id="next" class="btn primary build-only">Next</button>
     </div>
   </section>
+  </div>
 
   <footer class="dock">
     <div class="capsule">

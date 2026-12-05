@@ -9,7 +9,46 @@ const frameLoop = (fn) => (typeof requestAnimationFrame === 'function' ? request
 const data = (el, key, value) => { (el.dataset ??= {})[key] = value; };
 const cls = (el, name, on) => el.classList?.toggle(name, on);
 const label = (el, text) => { const l = el.querySelector?.('.ctl-label'); if (l) l.textContent = text; };
-function swapIn(el) { cls(el, 'swap', false); void el.offsetWidth; cls(el, 'swap', true); }
+function swapIn(el) {                                // new text rises into place
+  if (el.animate && !calm()) {
+    el.getAnimations().forEach((x) => x.cancel());
+    // starts once the panel has mostly reshaped (reshape(), 560 ms), so text never shows outside the panel
+    el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 380, delay: 150, easing: SPRING, fill: 'backwards' });
+  } else { cls(el, 'swap', false); void el.offsetWidth; cls(el, 'swap', true); }
+}
+
+// ---- UI: one continuous move. Nothing jumps between layouts: Bob glides to his new place (FLIP), and the
+// caption's panel reshapes from where it was drawn to where it now sits, even when interrupted mid-move.
+const SPRING = 'cubic-bezier(0.34, 1.22, 0.64, 1)';
+const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let panelAt = null;                                    // the caption's layout box when its panel last settled
+function reshape() {
+  const g = $('guide');
+  if (!g?.animate || calm()) return;
+  const b = g.getBoundingClientRect(), a = panelAt;
+  panelAt = b;
+  if (!a || !b.width) return;
+  const cs = getComputedStyle(g, '::before'), n = (v) => parseFloat(v) || 0;   // mid-animation, start from here
+  const top = a.top + n(cs.top) - b.top, left = a.left + n(cs.left) - b.left;
+  const right = b.right - (a.right - n(cs.right)), bottom = b.bottom - (a.bottom - n(cs.bottom));
+  g.getAnimations({ subtree: true }).forEach((x) => x.effect?.pseudoElement === '::before' && x.cancel());
+  if (Math.max(Math.abs(top), Math.abs(left), Math.abs(right), Math.abs(bottom)) < 1) return;
+  g.animate([{ inset: `${top}px ${right}px ${bottom}px ${left}px` }, { inset: '0px' }],
+    { duration: 560, easing: SPRING, pseudoElement: '::before' });
+}
+function glide(el, change) {                           // FLIP: measure, change the layout, play the difference
+  if (!el?.animate || calm()) return change();
+  const a = el.getBoundingClientRect();
+  el.getAnimations().forEach((x) => x.cancel());
+  change();
+  const b = el.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
+  el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${a.width / b.width})` }, { transform: 'none' }],
+    { duration: 640, easing: SPRING });
+}
+if (typeof ResizeObserver === 'function') new ResizeObserver(reshape).observe($('guide'));
 
 // ---- UI lane (rishith/claude): Bob's face ---------------------------------------------------------------
 // setBobState('idle'|'listening'|'thinking'|'speaking'|'looking'|'unsure'|'paused'|'happy').
@@ -35,9 +74,21 @@ function stopLevels() { if (levelLoop) cancelAnimationFrame(levelLoop); levelLoo
 
 // ---- Voice lane (Varun): captions always, audio through the page when voice is live ------------------------
 // Bob's line goes in the big caption: #step during the build, #line in the other phases.
+// The panel hugs the text: balanced lines leave empty margins, so size the line to its widest row.
+function hug(el) {
+  if (!el?.style || typeof document.createRange !== 'function') return;
+  el.style.width = '';
+  cls(el, 'long', el.textContent.length > 90);
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const w = Math.max(0, ...[...r.getClientRects()].map((x) => x.width));
+  if (w) el.style.width = `${Math.ceil(w) + 2}px`;
+}
+if (typeof addEventListener === 'function') addEventListener('resize', () => { hug($('line')); hug($('step')); });
 function caption(text) {
   const el = phase === 'build' ? $('step') : $('line');
   el.textContent = text;                              // always readable with the sound off
+  hug(el);
   swapIn(el);
   cls($('bob'), 'unsure', false);
 }
@@ -276,7 +327,7 @@ function frame() {
   if (!stream || !stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted) ||
       v.readyState < 2 || !v.videoWidth || !v.videoHeight) return null;
   const c = document.createElement('canvas');
-  const scale = Math.min(1, 2560 / Math.max(v.videoWidth, v.videoHeight));
+  const scale = Math.min(1, 2560 / Math.max(v.videoWidth, v.videoHeight));   // full detail for zooms; main shrinks it
   c.width = Math.max(1, Math.round(v.videoWidth * scale));
   c.height = Math.max(1, Math.round(v.videoHeight * scale));
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
@@ -341,9 +392,30 @@ async function toggleCamera() {
   if (cameraBusy) return;
   cameraBusy = true;
   $('cam-toggle').disabled = $('cam-pick').disabled = $('cam-start').disabled = true;
+  if (!stream) $('camera-status').textContent = 'Starting the camera. If macOS asks, allow Bob to use it.';
   render();
   try { if (stream) stopCamera(); else await startCamera(); }
   finally { cameraBusy = false; $('cam-toggle').disabled = $('cam-pick').disabled = $('cam-start').disabled = false; render(); }
+}
+
+// UI: show where Bob looked. r.zoom = {x, y, w, h} (0..1 of the frame): the camera view grows a little and glides
+// into that box, holds while Bob says what he saw, then eases back out.
+let zoomToken = 0;
+async function showZoom(z) {
+  const v = $('camera'), live = $('live');
+  if (!z || !stream || !v?.style || !(z.w > 0 && z.h > 0)) return;
+  const token = ++zoomToken;
+  const k = Math.min(4, Math.max(1.25, 0.8 / Math.max(z.w, z.h)));      // leave a little room around the box
+  const lim = (k - 1) / (2 * k), clamp = (n) => Math.min(0.5 + lim, Math.max(0.5 - lim, n));
+  const cx = clamp(z.x + z.w / 2), cy = clamp(z.y + z.h / 2);
+  cls(live, 'zoomed', true);
+  v.style.transform = `translate(${-k * (cx - 0.5) * 100}%, ${-k * (cy - 0.5) * 100}%) scale(${k})`;
+  await wait(1400);                                 // the zoom lands, and Bob starts to say what he saw
+  await speechDone;
+  await wait(900);
+  if (token !== zoomToken) return;
+  v.style.transform = '';
+  cls(live, 'zoomed', false);
 }
 
 async function lookAtWorkbench() {
@@ -377,6 +449,7 @@ async function lookAtWorkbench() {
     if (typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('bob:vision-result', {
       detail: { ...r, stepId: step.id, source: image ? 'camera' : 'demo' },
     }));
+    showZoom(r.zoom);                               // UI: the camera view zooms to where Claude checked
     $('mode').textContent = r.simulated ? 'Demo mode: simulated vision'
       : voiceSimulated ? 'Demo mode: simulated voice; vision ready' : 'Vision ready';
     return r;
@@ -450,12 +523,38 @@ async function startMic() {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     micState = 'on';
     micStream.getAudioTracks()[0].onended = () => { stopMic(); render(); };
+    hearLevels(micStream);
   } catch (e) {
     micStream = null;
     micState = e.name === 'NotAllowedError' ? 'denied' : e.name === 'NotFoundError' ? 'none' : 'off';
   }
 }
+// While the mic is open Bob visibly listens: the mic's level drives his perks and nods (bob.js listenLevel).
+let hearLoop = 0;
+function hearLevels(ms) {
+  if (typeof AudioContext !== 'function') return;
+  audioCtx ??= new AudioContext();
+  const an = audioCtx.createAnalyser();
+  an.fftSize = 1024;
+  audioCtx.createMediaStreamSource(ms).connect(an);    // not to the speakers
+  const buf = new Float32Array(an.fftSize);
+  const tick = () => {
+    if (micStream !== ms) { window.bobMascot?.listenLevel?.(0); $('mic').style.setProperty('--level', 0); return; }
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const level = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+    window.bobMascot?.listenLevel?.(level);
+    $('mic').style.setProperty('--level', level.toFixed(3));   // the mic button breathes with your voice
+    hearLoop = requestAnimationFrame(tick);
+  };
+  audioCtx.resume?.();
+  hearLoop = requestAnimationFrame(tick);
+}
 function stopMic() {
+  if (hearLoop) cancelAnimationFrame(hearLoop);
+  hearLoop = 0;
+  window.bobMascot?.listenLevel?.(0);
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   micStream = null;
   micState = micState === 'on' ? 'off' : micState;
@@ -614,16 +713,44 @@ function cameraState() {
 }
 const unusual = (s) => s === 'denied' || s === 'none' || s === 'busy' || s === 'starting';
 
+// A live camera that sends only black (lens cover, or no permission from an agent shell) is said so plainly,
+// never shown as an empty black slab.
+let darkFeed = false;
+function checkFeed() {
+  const v = $('camera');
+  let dark = false;
+  if (stream !== checkFeed.s) { checkFeed.s = stream; checkFeed.t = Date.now(); }
+  if (stream && !v.videoWidth) dark = Date.now() - checkFeed.t > 1500;     // no frames at all after a grace period
+  else if (stream && typeof document.createElement === 'function') {
+    const c = (checkFeed.c ??= document.createElement('canvas'));
+    c.width = 32; c.height = 18;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(v, 0, 0, 32, 18);
+    const d = x.getImageData(0, 0, 32, 18).data;
+    let m = 0;
+    for (let k = 0; k < d.length; k += 4) m = Math.max(m, d[k], d[k + 1], d[k + 2]);
+    dark = m < 12;
+  }
+  if (dark !== darkFeed) { darkFeed = dark; render(); }
+}
+if (typeof setInterval === 'function') setInterval(checkFeed, 1200);
+
 function render() {
   renderCameraPreview();
   const cam = cameraState();
-  setControl('cam-toggle', cam, { on: 'Camera on', off: 'Camera off', starting: 'Starting camera', denied: 'Camera denied', none: 'No camera', busy: 'Camera busy' }[cam], unusual(cam));
+  const camText = { on: 'Camera on', off: 'Camera off', starting: 'Starting camera', denied: 'Camera denied', none: 'No camera', busy: 'Camera busy' }[cam];
+  setControl('cam-toggle', cam, camText, unusual(cam));
+  $('cam-short').textContent = camText;
   data($('live'), 'cam', cam);
-  $('cam-start').textContent = cam === 'off' || cam === 'starting' ? 'Turn on camera' : 'Try again';
+  data($('live'), 'signal', stream && darkFeed ? 'dark' : 'ok');
+  $('cam-start').textContent = cam === 'off' ? 'Turn on camera' : 'Try again';
+  $('cam-start').hidden = cam === 'starting';
   if (stream) $('camera-status').textContent = stream.getVideoTracks().some((t) => t.muted)
-    ? 'Camera interrupted. Look will use Demo mode until frames resume.' : 'Camera on. ' + cameraNotice;
-  else if ($('camera-status').textContent === 'Camera on') $('camera-status').textContent = 'Camera off';
-  $('hero-note').textContent = stream ? $('camera-status').textContent : '';
+    ? 'Camera interrupted. Look will use Demo mode until frames resume.'
+    : darkFeed ? 'The camera is on but its picture is black. Check the lens, or pick another camera.' : 'Camera on. ' + cameraNotice;
+  if (stream && darkFeed) $('cam-short').textContent = 'No picture';
+  else if (cam === 'off' && /^Camera (on|off)|^Starting/.test($('camera-status').textContent)) $('camera-status').textContent = 'Camera off';
+  $('hero-note').textContent = stream && !darkFeed ? $('camera-status').textContent : '';
   setControl('mute', muted ? 'off' : 'on', muted ? 'Voice muted' : 'Voice on', false);
   setControl('mic', micState, { on: 'Mic on', off: 'Mic off', denied: 'Mic denied', none: 'No mic' }[micState], unusual(micState));
   $('pause').setAttribute('aria-pressed', String(paused));
@@ -631,6 +758,7 @@ function render() {
   $('pause').setAttribute('aria-label', $('pause').title);
   label($('pause'), paused ? 'Paused' : '');
   cls($('guide'), 'paused', paused);
+  cls($('guide'), 'thinking', thinking);
   for (const id of ['repeat', 'look', 'next', 'primary-action']) $(id).disabled = paused || thinking;
   if (lookBusy) $('look').disabled = $('next').disabled = true;
   $('next').textContent = checkingNext ? 'Checking…'
@@ -681,7 +809,8 @@ function setPhase(p) {
   if (p === phase) return;
   phase = p;
   if (p === 'plan') sampleBuild = false;
-  data(document.body, 'phase', p);
+  glide($('bob'), () => data(document.body, 'phase', p));
+  reshape();
   window.bobTwin?.setPhase(p);
   if (p === 'done') window.bobMascot?.celebrate?.();
   render();
@@ -716,12 +845,15 @@ async function talk(text) {
   thinking = true;
   early = null;
   stopSpeaking();
-  $('seen').textContent = '';
+  $('seen').textContent = `\u201C${text}\u201D`;             // the maker's words stay on screen while Bob thinks
   setBobState('thinking');
   render();
   const r = await brain({ text });
+  if (phase !== 'build' || !r.say) $('seen').textContent = '';
   thinking = false;
+  render();                                            // buttons come back the moment the reply lands
   await apply(r);
+  render();
 }
 
 async function runInventory() {
@@ -745,16 +877,52 @@ async function runInventory() {
   $('seen').textContent = sample ? 'No camera frame, so Bob is looking at the sample bench photo.' : 'Looking at your bench…';
   const [r] = await Promise.all([brain({ image }), wait(700)]);
   thinking = false;
+  render();
   await apply(r, true);
+  render();
 }
 
+// Live tracking: once inventory has run and the camera is live, about 8 times a second the frame goes to
+// bob.track (exact x, y, angle; no AI) and the twin follows the real parts. A tick is skipped while the last call
+// is still out, nothing runs while the window is hidden, and it idles whenever the camera is off.
+let lastSeen = null, trackScale, trackBusy = false, trackWorker = null;
+function grab(v, width, height) {                      // RGBA bytes, read off the main thread (track-worker.js)
+  trackWorker ??= new Worker('track-worker.js');
+  return createImageBitmap(v, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' }).then((bitmap) =>
+    new Promise((done) => {
+      trackWorker.onmessage = (e) => done(e.data);
+      trackWorker.postMessage({ bitmap, width, height }, [bitmap]);
+    }));
+}
+async function trackTick() {
+  const v = $('camera');
+  if (trackBusy || !lastSeen || !stream || !window.bob.track || document.hidden || !v.videoWidth) return;
+  trackBusy = true;
+  try {
+    const w = 1280, h = Math.round(1280 * v.videoHeight / v.videoWidth);
+    const f = await grab(v, w, h);
+    const r = await window.bob.track({ data: new Uint8ClampedArray(f.data), width: f.width, height: f.height, seen: lastSeen });
+    if (r?.seen && stream) {
+      lastSeen = r.seen;
+      if (r.scale !== undefined) trackScale = r.scale;
+      window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
+    }
+  } catch { /* the next tick tries again */ } finally { trackBusy = false; }
+}
+if (typeof setInterval === 'function') setInterval(trackTick, 125);
+window.bobDebug = { get seen() { return lastSeen; }, get scale() { return trackScale; } }; // read by tools/twincheck.py
+
 async function apply(r, fromImage = false) {
+  if (r.plan && !plan) window.bobMascot?.react?.('aha');
   if (r.plan) plan = r.plan;
   if (r.plan?.steps?.length) { steps = r.plan.steps; i = 0; }
   if (r.inventory) beforeMissing = r.inventory.missing || [];   // for Before you start (#11)
   if (r.inventory) {
-    window.bobTwin?.placeParts(r.inventory.seen || []);
+    lastSeen = r.inventory.seen || [];                   // w, h, face, measured pass through untouched
+    trackScale = r.inventory.scale;
+    window.bobTwin?.placeParts(lastSeen, trackScale === undefined ? undefined : { scale: trackScale });
     const missing = r.inventory.missing || [];
+    window.bobMascot?.react?.(missing.length ? 'shake' : 'nod');
     const names = missing.map((id) => String(id).replace(/-/g, ' '));
     $('seen').textContent = [names.length ? 'Missing: ' + names.join(', ') + '.' : '', r.inventory.ask || ''].filter(Boolean).join(' ');
   }
@@ -780,6 +948,7 @@ function showStep(line) {
   $('seen').textContent = '';
   window.bobTwin?.playStep(steps[i]);
   $('step').textContent = line || steps[i].say;      // the brain's hint, which gets shorter as the maker improves
+  hug($('step'));
   swapIn($('step'));
   cls($('bob'), 'unsure', false);
   voice(line || steps[i].say);
@@ -817,6 +986,7 @@ async function nextStep({ skip = false } = {}) {
 function advanceStep(local = false) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
+  window.bobMascot?.react?.('nod');                    // Bob acknowledges the step you just finished
   if (!sampleBuild && !local && window.bob.ask) return talk('Done with this step.');   // the brain shortens the next hint
   if (i < steps.length - 1) { i++; return showStep(); }
   setPhase('done');
@@ -848,7 +1018,7 @@ $('primary-action').onclick = () => {
   if (phase === 'plan') talk(plan ? 'Help me build it.' : 'I want to build a small robot chassis.');
   else if (phase === 'layout') runInventory();
   else if (phase === 'inventory') heldStart ? confirmBefore() : talk('The parts are ready. Start the build.');
-  else if (phase === 'done') { plan = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
+  else if (phase === 'done') { plan = null; lastSeen = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
 };
 $('seen').setAttribute('aria-live', 'polite');
 $('mute').onclick = () => { muted = !muted; if (muted) stopSpeaking(); render(); };
@@ -874,7 +1044,11 @@ const commands = [
   [/^(look|look at (this|it)|check|what do you see)\b/, () => look()],
   [/^(slow down|slower|too fast)\b/, () => { slow = true; $('seen').textContent = 'Okay, I will speak more slowly.'; say(steps[i].say); }],
 ];
-$('ask-input').oninput = () => { $('ask-send').disabled = !$('ask-input').value.trim(); };
+$('ask-input').oninput = () => {
+  const empty = !$('ask-input').value.trim();
+  if ($('ask-send').disabled && !empty) window.bobMascot?.react?.('perk');   // Bob notices you started typing
+  $('ask-send').disabled = empty;
+};
 $('ask').onsubmit = (e) => {
   e.preventDefault();
   const raw = $('ask-input').value.trim();
@@ -882,6 +1056,7 @@ $('ask').onsubmit = (e) => {
   if (!text) return;
   $('ask-input').value = '';
   $('ask-send').disabled = true;
+  window.bobMascot?.react?.('nod');
   if (paused) { $('seen').textContent = 'Guidance is paused. Press the pause button again to continue.'; return; }
   if (heldStart && READY.test(text)) return confirmBefore();   // Before you start (#11)
   if (phase === 'build') {
@@ -899,6 +1074,19 @@ window.bob.onSay?.((line) => {
   early = line;
   speak(line);
 });
+
+// The status pill stays short ("Demo mode", "Live"); the full detail is its tooltip. Other lanes still write
+// their full text to #mode, so shorten whatever lands there.
+if (typeof MutationObserver === 'function') {
+  const pill = $('mode');
+  new MutationObserver(() => {
+    const full = pill.textContent;
+    const short = /demo mode/i.test(full) ? 'Demo mode' : full ? 'Live' : '';
+    if (full === short) return;
+    pill.title = full;
+    pill.textContent = short;
+  }).observe(pill, { childList: true, characterData: true, subtree: true });
+}
 
 (async () => {
   render();

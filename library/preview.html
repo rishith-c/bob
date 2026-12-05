@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>library preview</title>
+<style>html,body{margin:0;background:#d9d9d6;overflow:hidden}canvas{display:block}</style></head>
+<body><script type="module">
+// Product-shot preview for library GLBs: HDRI image-based light, ACES, soft key shadow, seamless backdrop.
+// ?glb=parts/x.glb&w=1600&h=1100&az=35&el=28&fit=1.15&tx=&ty=&tz=&dist=&fov=30&bg=d9d9d6&pt=0
+import * as THREE from '../web/vendor/three/three.module.js';
+import { GLTFLoader } from '../web/vendor/three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from '../web/vendor/three/addons/loaders/HDRLoader.js';
+const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
+const W = num('w', 1600), H = num('h', 1100);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = num('exp', 1.0);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#' + (q.get('bg') || 'd9d9d6'));
+const cam = new THREE.PerspectiveCamera(num('fov', 30), W / H, 0.0005, 50);
+const pm = new THREE.PMREMGenerator(renderer);
+const hdr = await new HDRLoader().loadAsync('../web/scene/assets/' + (q.get('hdri') || 'studio_small_09_1k.hdr'));
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+scene.environment = pm.fromEquirectangular(hdr).texture; scene.environmentIntensity = num('env', 1.0);
+scene.environmentRotation.y = num('envrot', 0) * Math.PI / 180;
+const g = (await new GLTFLoader().loadAsync(q.get('glb'))).scene;
+g.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
+scene.add(g);
+const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+const R = size.length() / 2;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 60, R * 60), new THREE.MeshStandardMaterial({ color: scene.background, roughness: 0.92 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = box.min.y - 1e-5; floor.receiveShadow = true; scene.add(floor);
+const key = new THREE.DirectionalLight(0xffffff, num('key', 1.6));
+key.position.set(c.x - R * 2.2, c.y + R * 4.5, c.z + R * 2.6); key.target.position.copy(c); scene.add(key, key.target);
+key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 8; key.shadow.blurSamples = 16; key.shadow.bias = -0.00005; key.shadow.normalBias = 0.00002;
+const sc = key.shadow.camera; sc.left = sc.bottom = -R * 3; sc.right = sc.top = R * 3; sc.near = R * 0.5; sc.far = R * 12;
+const tgt = new THREE.Vector3(num('tx', c.x), num('ty', c.y), num('tz', c.z));
+const az = num('az', 35) * Math.PI / 180, el = num('el', 28) * Math.PI / 180;
+const dist = num('dist', (R * num('fit', 1.15)) / Math.sin((cam.fov * Math.PI) / 360));
+cam.position.set(tgt.x + dist * Math.cos(el) * Math.sin(az), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(el) * Math.cos(az));
+cam.lookAt(tgt); cam.near = dist / 200; cam.updateProjectionMatrix();
+const info = { size_mm: size.toArray().map((v) => +(v * 1000).toFixed(2)), meshes: 0, tris: 0, materials: new Set() };
+g.traverse((m) => { if (m.isMesh) { info.meshes++; info.tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; info.materials.add(m.material.name + ':' + m.material.type); } });
+info.materials = [...info.materials];
+window.__info = info;
+if (q.get('pt') === '1') {
+  const { WebGLPathTracer } = await import('../web/vendor/three-gpu-pathtracer/index.module.js');
+  const pt = new WebGLPathTracer(renderer); pt.tiles.set(2, 2); pt.setScene(scene, cam);
+  const N = num('spp', 160); let i = 0;
+  (function loop() { pt.renderSample(); if (++i < N) requestAnimationFrame(loop); else window.__ready = true; })();
+} else {
+  let i = 0; (function loop() { renderer.render(scene, cam); if (++i < 8) requestAnimationFrame(loop); else window.__ready = true; })();
+}
+</script></body></html>

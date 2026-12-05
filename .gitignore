@@ -10,3 +10,6 @@ __pycache__/
 *.log
 dist/
 supabase/.temp/
+
+# parts library: scratch probes stay out; finished GLBs are committed so a fresh clone has the twin
+library/parts/_*

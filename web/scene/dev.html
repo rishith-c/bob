@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+<title>bob twin scene: dev</title>
+<style>
+  html,body{margin:0;height:100%;font:13px -apple-system,system-ui,sans-serif;background:#f6f6f5;color:#141414}
+  body.dark{background:#1b1b1b;color:#eee}
+  #stage{position:fixed;inset:0}
+  #bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+  button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid rgba(0,0,0,.12);background:rgba(255,255,255,.86);cursor:default}
+  body.dark button{background:rgba(30,30,30,.86);color:#eee;border-color:rgba(255,255,255,.14)}
+  #log{position:fixed;top:10px;left:12px;z-index:2;opacity:.7}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="log">loading</div>
+<div id="bar"></div>
+<script type="module" src="./dev.js"></script>
+</body>
+</html>

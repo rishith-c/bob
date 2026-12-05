@@ -10,6 +10,7 @@ const loading = import('./scene/twin-scene.js')
   .then(async ({ createTwinScene }) => {
     scene = await createTwinScene(stage, { theme: theme() });
     scene.setPhase?.(document.body.dataset.phase || 'plan');
+    document.body.classList.add('dusk');               // the world is lamp-lit at dusk: chrome takes the dark set
     return scene;
   })
   .catch(() => null);
@@ -30,10 +31,11 @@ window.bobTwin = {
   ready: () => loading.then(Boolean),
   setPhase: (phase) => call('setPhase', phase),
   showCapture: (imageUrl) => call('showCapture', imageUrl),
-  placeParts: (seen) => call('placeParts', seen),
+  placeParts: (seen, opts) => call('placeParts', seen, opts),
   flyIn: () => call('flyIn'),
   loadModel: (glb) => call('loadModel', typeof glb === 'string' ? toBuffer(glb) : glb),
   playStep: (step) => call('playStep', step),
+  get debug() { return scene?.debug; },                 // tools/twincheck.py reads the live scene through this
 };
 
 // The animated mascot replaces the PNG once it loads; #bob keeps its place and phase positioning.
