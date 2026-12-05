@@ -135,3 +135,13 @@ test('the shared log is opt-in: without BOB_ASSEMBLY_LOG=1 nothing is sent or as
   await assembly.insights(50);
   assert.equal(calls.length, 0);
 });
+
+test('the note to the brain keeps every word and ends in one period', () => {
+  assembly._internal.setCrowd({ sda: { makers: 5, missedFirst: 3, slip: 'The jumper is on pin 5.' } });
+  assert.match(assembly.brief([STEP]), /Usually the jumper is on pin 5\.$/);
+  assembly.reset();
+  assembly._internal.setCrowd({});
+  assembly.check({ step: { id: 'ch0' } }, { seen: 'right', confident: true });
+  assembly.reset();
+  assert.match(assembly.brief([{ id: 'ch0', say: 'Servo on channel 0.' }]), /let them do it\.$/);
+});

@@ -237,7 +237,7 @@ function brief(steps) {
   const lines = (coach(steps) || []).filter((s) => s && (s.known || s.heads)).map((s) => s.known
     ? `step ${s.id}: this maker has done it right before - say it in a few words and let them do it`
     : `step ${s.id}: when you give it, add this heads-up in your own words: ${s.heads}`);
-  const text = lines.length ? `From Bob's assembly log: ${lines.join('; ').replace(/.$/, '')}.` : '';
+  const text = lines.length ? `From Bob's assembly log: ${lines.join('; ').replace(/\.$/, '')}.` : '';
   if (text === lastBrief) return '';                                            // told once per change
   lastBrief = text;
   return text;
