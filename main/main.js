@@ -82,8 +82,8 @@ app.whenReady().then(async () => {
     await systemPreferences.askForMediaAccess('microphone');
   }
 
-  ipcMain.handle('bob:steps', () =>
-    JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'steps.json'), 'utf8')));
+  ipcMain.handle('bob:steps', async () => { await assembly.insights(1200);   // #17: what past builds say about each step
+    return assembly.coach(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'steps.json'), 'utf8'))); });
   ipcMain.handle('bob:status', () => status);
   ipcMain.handle('bob:look', async (_e, req) => { const r = (await brain.look(req, frames)) || (await vision.look(req)); assembly.check(req, r); return r; });
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
@@ -92,6 +92,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:ask', async (e, req) => {
     const r = await think(req, (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); });
     assembly.reply(r);
+    if (r.plan?.steps?.length) { await assembly.insights(1200); r.plan.steps = assembly.coach(r.plan.steps); agent.note(assembly.brief(r.plan.steps)); }
     // Claude says what each part is and roughly where; the pixels say exactly where and at what angle; then Claude
     // looks at a full-resolution close-up of each part to settle which model it is, which face is up and its heading.
     if (r.inventory?.seen?.length && typeof req?.image === 'string') {

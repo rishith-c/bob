@@ -38,15 +38,41 @@ async function sql(statement: string, parameters: unknown[] = []) {
   return out;
 }
 
+const insightsSql = (table: string) => `WITH firsts AS (
+  SELECT step_id, session, ok FROM ${table}
+  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+), slips AS (
+  SELECT step_id, seen, count(*) AS n FROM ${table}
+  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+  GROUP BY step_id, seen
+), top AS (SELECT step_id, max_by(seen, n) AS slip FROM slips GROUP BY step_id)
+SELECT f.step_id, count(DISTINCT f.session) AS makers, count_if(NOT f.ok) AS missed_first, any_value(t.slip) AS slip
+FROM firsts f LEFT JOIN top t ON t.step_id = f.step_id GROUP BY f.step_id`;
+
 Deno.serve(async (req) => {
   const stop = await gate(req);
   if (stop) return stop;
   if (!Deno.env.get('DATABRICKS_HOST') || !Deno.env.get('DATABRICKS_TOKEN') || !Deno.env.get('DATABRICKS_WAREHOUSE_ID'))
     return json({ error: 'no Databricks secrets set (DATABRICKS_HOST, DATABRICKS_TOKEN, DATABRICKS_WAREHOUSE_ID)' }, 503);
-  let rows: Record<string, string | null>[] = [];
-  try { rows = ((await req.json())?.rows ?? []).slice(0, 50).map(clean).filter(Boolean); } catch { return json({ error: 'bad JSON' }, 400); }
-  if (!rows.length) return json({ written: 0 });
+  let body: { rows?: unknown[]; insights?: { project?: string } } = {};
+  try { body = await req.json(); } catch { return json({ error: 'bad JSON' }, 400); }
   const table = /^[A-Za-z0-9_.]+$/.test(Deno.env.get('DATABRICKS_TABLE') ?? '') ? Deno.env.get('DATABRICKS_TABLE')! : 'workspace.default.bob_assembly_events';
+  // Read side: what every builder's checks say about each step of a project (main/assembly.js insights()).
+  // Counts only, per step; the one text is the slip Bob saw most often. Same SQL as main/assembly.js insightsSql.
+  if (body?.insights) {
+    const project = String(body.insights.project ?? '').slice(0, 120);
+    try {
+      const out = await sql(insightsSql(table), [{ name: 'project', value: project, type: 'STRING' }]);
+      const steps: Record<string, unknown> = {};
+      for (const [id, makers, missed, slip] of out?.result?.data_array ?? []) if (id) steps[id] = { makers: +makers || 0, missedFirst: +missed || 0, slip: slip ?? '' };
+      return json({ steps });
+    } catch (e) {
+      if (/TABLE_OR_VIEW_NOT_FOUND|not found/i.test(String((e as Error).message))) return json({ steps: {} });
+      return json({ error: String((e as Error).message).slice(0, 300) }, 502);
+    }
+  }
+  const rows = (Array.isArray(body?.rows) ? body.rows : []).slice(0, 50).map((r) => clean(r as Record<string, unknown>)).filter(Boolean) as Record<string, string | null>[];
+  if (!rows.length) return json({ written: 0 });
   const names = Object.keys(COLUMNS), parameters: unknown[] = [];
   const values = rows.map((row, i) => '(' + names.map((c) => {
     if (row[c] === null) return 'NULL';

@@ -9,6 +9,12 @@
 //   reply(r)             -> a brain reply: plan settled, build done
 //   history()            -> { [step id]: { tries, firstTry, misses } } over every logged build on this laptop
 //   flush()              -> sends what's queued now (also every 5 s, and at quit)
+//   insights(waitMs)     -> what every builder's log says about this project's steps (Databricks), cached per plan
+//   coach(steps)         -> the steps with `known` (this maker got it right first time before, so Bob says less)
+//                           and `heads` (a one-line heads-up where most builders slip, or where this maker did)
+//   brief(steps)         -> the same, as one note for the brain ('' when nothing changed since the last note)
+// Bob is meant to be needed less over time: he steps back where you've shown you know a step, and only speaks up
+// where people really do slip. The crowd numbers count builders, not names: a session is a random id per build.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -30,6 +36,8 @@ let queue = [];
 let timer = null;
 let sending = null;
 let off = false;                // Databricks said no for good (no table rights, bad token): stop trying this run
+let crowd = {};                 // step id -> { makers, missedFirst, slip } from every builder's checks
+let crowdFor = null, crowdAt = 0, asking = null;
 
 const clip = (s, n = 300) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 function voiceLib() { try { return require('./voice'); } catch { return null; } }
@@ -73,6 +81,7 @@ function reply(r) {
     const title = clip(r.plan.title, 120), total = Array.isArray(r.plan.steps) ? r.plan.steps.length : 0;
     if (title !== project || (total && total !== stepsTotal)) {
       project = title; if (total) stepsTotal = total;
+      insights().catch(() => {});
       return add({ kind: 'plan', steps_total: stepsTotal || null });
     }
   }
@@ -85,18 +94,18 @@ function reply(r) {
 }
 
 // Start over: a new build, a new session id.
-function reset() { session = crypto.randomUUID(); project = ''; stepsTotal = 0; current = { id: null, since: 0 }; attempts.clear(); passedFirst.clear(); }
+function reset() { lastBrief = ''; session = crypto.randomUUID(); project = ''; stepsTotal = 0; current = { id: null, since: 0 }; attempts.clear(); passedFirst.clear(); }
 
 // The maker's record on this laptop, from the local log: which steps they tend to miss. Bob can use it to say less
 // where they never miss, and slow down where they do.
-function history() {
+function history({ past = false } = {}) {
   const out = {};
   if (!file) return out;
   let lines = [];
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return out; }
   for (const line of lines) {
     let r; try { r = JSON.parse(line); } catch { continue; }
-    if (r.kind !== 'check' || !r.step_id) continue;
+    if (r.kind !== 'check' || !r.step_id || (past && r.session === session)) continue;
     const h = (out[r.step_id] ??= { tries: 0, firstTry: 0, misses: 0 });
     h.tries++;
     if (!r.ok) h.misses++;
@@ -160,4 +169,77 @@ function flush() {
   return sending;
 }
 
-module.exports = { init, check, reply, reset, history, flush, _internal: { insertSql, createSql, COLUMNS, get queue() { return queue; }, get file() { return file; }, setOff: (v) => { off = v; } } };
+// ---- learning from every build ----
+// Per step of this project: how many builders checked it, how many missed it on the first look, and the slip Bob
+// saw most often. Simulated eyes don't count: a heads-up has to come from real desks.
+const insightsSql = (table) => `WITH firsts AS (
+  SELECT step_id, session, ok FROM ${table}
+  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+), slips AS (
+  SELECT step_id, seen, count(*) AS n FROM ${table}
+  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated' AND (:project = '' OR project = :project)
+  GROUP BY step_id, seen
+), top AS (SELECT step_id, max_by(seen, n) AS slip FROM slips GROUP BY step_id)
+SELECT f.step_id, count(DISTINCT f.session) AS makers, count_if(NOT f.ok) AS missed_first, any_value(t.slip) AS slip
+FROM firsts f LEFT JOIN top t ON t.step_id = f.step_id GROUP BY f.step_id`;
+
+function crowdFrom(rows) {
+  const out = {};
+  for (const [id, makers, missed, slip] of rows || []) if (id) out[id] = { makers: +makers || 0, missedFirst: +missed || 0, slip: slip || '' };
+  return out;
+}
+
+async function fetchCrowd(proj) {
+  if (direct()) {
+    try {
+      const out = await sql({ statement: insightsSql(tableName()), parameters: [{ name: 'project', value: proj || '', type: 'STRING' }] });
+      return crowdFrom(out.result?.data_array);
+    } catch (e) { if (/TABLE_OR_VIEW_NOT_FOUND|not found/i.test(e.message)) return {}; throw e; }
+  }
+  const res = await voiceLib().edge('log', JSON.stringify({ insights: { project: proj || '' } }), 'application/json');
+  return (await res.json().catch(() => ({}))).steps || {};
+}
+
+// Waits at most waitMs for fresh numbers; whatever is cached is used after that.
+function insights(waitMs = 0) {
+  if (!remote()) return Promise.resolve(crowd);
+  if (!asking && (crowdFor !== project || Date.now() - crowdAt > 60000)) {
+    const proj = project;
+    asking = fetchCrowd(proj).then((c) => { crowd = c; crowdFor = proj; crowdAt = Date.now(); return c; }, (e) => {
+      if (/\b(401|403|404|503)\b|PERMISSION|not set|no databricks|offline/i.test(String(e.message))) off = true;
+      return crowd;
+    }).finally(() => { asking = null; });
+  }
+  if (!asking) return Promise.resolve(crowd);
+  return Promise.race([asking, new Promise((r) => setTimeout(() => r(crowd), waitMs).unref?.())]);
+}
+
+const lowerFirst = (t) => t.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase()).replace(/[.!]+$/, '');
+const MIN_MAKERS = 3, SLIP_RATE = 0.4;
+function coach(steps) {
+  if (!Array.isArray(steps)) return steps;
+  const mine = history({ past: true });
+  return steps.map((s) => {
+    if (!s || !s.id) return s;
+    const out = { ...s }, m = mine[s.id], c = crowd[s.id];
+    delete out.known; delete out.heads;
+    if (m && m.firstTry > 0 && m.misses === 0) out.known = true;                 // right first time, every time
+    else if (m && m.misses) out.heads = 'This one took you a couple of tries last time, so take it slowly.';
+    else if (c && c.makers >= MIN_MAKERS && c.missedFirst / c.makers >= SLIP_RATE)
+      out.heads = `Heads up: ${c.missedFirst} of ${c.makers} builders miss this one at first${c.slip ? `. Usually ${lowerFirst(clip(c.slip, 90))}` : ''}.`;
+    return out;
+  });
+}
+
+let lastBrief = '';
+function brief(steps) {
+  const lines = (coach(steps) || []).filter((s) => s && (s.known || s.heads)).map((s) => s.known
+    ? `step ${s.id}: this maker has done it right before - say it in a few words and let them do it`
+    : `step ${s.id}: when you give it, add this heads-up in your own words: ${s.heads}`);
+  const text = lines.length ? `From Bob's assembly log: ${lines.join('; ')}.` : '';
+  if (text === lastBrief) return '';                                            // told once per change
+  lastBrief = text;
+  return text;
+}
+
+module.exports = { init, check, reply, reset, history, flush, insights, coach, brief, _internal: { insertSql, createSql, insightsSql, COLUMNS, get queue() { return queue; }, get file() { return file; }, setOff: (v) => { off = v; }, setCrowd: (c) => { crowd = c; crowdFor = project; crowdAt = Date.now(); } } };

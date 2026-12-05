@@ -31,3 +31,37 @@ GROUP BY step_id ORDER BY median_seconds DESC;
 -- 5. Finished builds
 SELECT ts, project, steps_total, first_try, brain FROM workspace.default.bob_assembly_events
 WHERE kind = 'done' ORDER BY ts DESC;
+
+-- 6. Mistake fingerprints: what KIND of slip each miss was, read by Databricks' own model (AI Functions) from what
+--    Bob saw. One look tells you whether a step's wording or the board's silkscreen is the problem.
+CREATE OR REPLACE VIEW workspace.default.bob_mistake_fingerprints AS
+SELECT step_id, any_value(step_say) AS step,
+       ai_classify(seen, ARRAY('off by one pin', 'wrong header or row', 'reversed or swapped', 'missing wire or part',
+                               'loose or not seated', 'wrong part', 'other')) AS fingerprint,
+       count(*) AS times
+FROM workspace.default.bob_assembly_events
+WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated'
+GROUP BY step_id, fingerprint;
+SELECT * FROM workspace.default.bob_mistake_fingerprints ORDER BY times DESC;
+
+-- 7. What Bob tells the next builder (the same query main/assembly.js insights() runs before each build): per step,
+--    builders who checked it, how many missed it first time, the slip seen most. 3+ builders and 40%+ missing ->
+--    Bob gives a one-line heads-up at that step. A step THIS maker got right first time before -> Bob says less.
+WITH firsts AS (
+  SELECT step_id, session, ok FROM workspace.default.bob_assembly_events
+  WHERE kind = 'check' AND attempt = 1 AND coalesce(eyes, '') <> 'simulated'
+), slips AS (
+  SELECT step_id, seen, count(*) AS n FROM workspace.default.bob_assembly_events
+  WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL AND coalesce(eyes, '') <> 'simulated' GROUP BY step_id, seen
+), top AS (SELECT step_id, max_by(seen, n) AS slip FROM slips GROUP BY step_id)
+SELECT f.step_id, count(DISTINCT f.session) AS builders, count_if(NOT f.ok) AS missed_first, any_value(t.slip) AS usual_slip,
+       count(DISTINCT f.session) >= 3 AND count_if(NOT f.ok) / count(DISTINCT f.session) >= 0.4 AS bob_warns
+FROM firsts f LEFT JOIN top t ON t.step_id = f.step_id GROUP BY f.step_id ORDER BY missed_first DESC;
+
+-- 8. A three-sentence teaching note per hard step, written by Databricks' model from the real slips (paste the good
+--    ones into demo/steps.json as the step's wording, so the NEXT builder needs Bob less).
+SELECT step_id, ai_query('databricks-meta-llama-3-3-70b-instruct',
+  concat('A beginner is wiring electronics. The step says: "', any_value(step_say), '". These are the mistakes a camera saw: ',
+         array_join(collect_set(seen), ' | '), '. Write one short sentence that would have prevented most of them.')) AS better_wording
+FROM workspace.default.bob_assembly_events WHERE kind = 'check' AND NOT ok AND seen IS NOT NULL
+GROUP BY step_id HAVING count(*) >= 2;

@@ -19,6 +19,7 @@ beforeEach(() => {
   calls = [];
   global.fetch = async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return new Response(JSON.stringify({ status: { state: 'SUCCEEDED' } }), { status: 200 }); };
   assembly._internal.setOff(false);
+  assembly._internal.setCrowd({});
   while (assembly._internal.queue.length) assembly._internal.queue.pop();
   assembly.reset();
   assembly.init(dir);
@@ -87,4 +88,42 @@ test('done row counts first-try passes; history tells which steps a maker tends 
 
 test('a look with no step (inventory, a spot) is not a step check', () => {
   assert.equal(assembly.check({ image: 'x' }, { seen: 'parts', confident: true }), null);
+});
+
+test('every builder\'s log: a step most people miss gets a heads-up, the slip Bob saw most, asked with the project bound', async () => {
+  global.fetch = async (url, opts) => {
+    calls.push({ body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ status: { state: 'SUCCEEDED' }, result: { data_array: [['sda', '5', '3', 'The jumper is on pin 5.'], ['ch0', '5', '0', null], ['gnd', '2', '2', 'No ground wire.']] } }), { status: 200 });
+  };
+  assembly.reply({ say: 'Plan.', phase: 'plan', plan: { title: "Pan head'; DROP", steps: [STEP, { id: 'ch0' }] } });
+  await assembly.insights(1000);
+  const q = calls.find((c) => /WITH firsts/.test(c.body.statement));
+  assert.ok(q, 'insights query sent');
+  assert.doesNotMatch(q.body.statement, /DROP/);
+  assert.deepEqual(q.body.parameters, [{ name: 'project', value: "Pan head'; DROP", type: 'STRING' }]);
+  const [sda, ch0, gnd] = assembly.coach([STEP, { id: 'ch0', say: 'Servo on channel 0.' }, { id: 'gnd', say: 'Ground.' }]);
+  assert.equal(sda.heads, 'Heads up: 3 of 5 builders miss this one at first. Usually the jumper is on pin 5.');
+  assert.equal(ch0.heads, undefined);                               // nobody misses it
+  assert.equal(gnd.heads, undefined);                               // two builders are not a crowd
+  assert.match(assembly.brief([STEP]), /step sda: when you give it, add this heads-up/);
+  assert.equal(assembly.brief([STEP]), '');                         // told once
+});
+
+test('a step this maker got right first time in a past build is `known` (Bob says less); one they missed gets their own heads-up', () => {
+  assembly.check({ step: STEP }, { seen: 'right', confident: true });
+  assembly.check({ step: { id: 'ch0' } }, { seen: 'wrong channel', confident: false, ask: 'Channel 0?' });
+  assert.deepEqual(assembly.coach([STEP]).map((s) => s.known), [undefined]);   // this build doesn't count yet
+  assembly.reset();                                                             // a later build
+  const [sda, ch0] = assembly.coach([STEP, { id: 'ch0', say: 'Servo on channel 0.', known: true }]);
+  assert.equal(sda.known, true);
+  assert.equal(ch0.known, undefined);
+  assert.match(ch0.heads, /took you a couple of tries last time/);
+});
+
+test('no Databricks: coach still works from this laptop alone, nothing is asked', async () => {
+  assembly._internal.setOff(true);
+  calls = [];
+  await assembly.insights(50);
+  assert.equal(calls.length, 0);
+  assert.equal(assembly.coach([STEP])[0].heads, undefined);
 });

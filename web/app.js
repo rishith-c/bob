@@ -1366,7 +1366,12 @@ async function nextStep({ skip = false } = {}) {
 // Demo lane (mario): with no brain to shorten hints, the plan does it. After three steps in a row confirmed with
 // Next, Bob says a step's short form when it has one (demo/steps.json "short"); safety steps have none.
 let rightInARow = 0;
-function hintFor(step) { return (rightInARow >= 3 && step.short) || step.say; }
+// #17 (varun): across builds too. A step this maker got right first time before (`known`) gets its short form at once;
+// where most builders slip, or this maker did, the step carries a one-line heads-up (`heads`) from the assembly log.
+function hintFor(step) {
+  const line = ((rightInARow >= 3 || step.known) && step.short) || step.say;
+  return step.heads ? `${line} ${step.heads}` : line;
+}
 function advanceStep(local = false, countSuccess = true) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
