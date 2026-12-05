@@ -26,8 +26,9 @@ the build; Bob is the second pair of eyes.
 3. **Build.** One short spoken instruction at a time, with large captions so it works with the sound off. The 3D twin
    flies to the part and shows it attaching. Every wiring step names the exact pins (Pi pin to driver pin), and the
   twin shows a close-up of the jumper going into that pin.
-4. **Check.** When your hands leave the bench, Bob looks again. If the step is plainly done, it says what it saw and
-   moves on. If not, it stays quiet and asks you. It never claims a circuit is safe or unpowered: you confirm those.
+4. **Check.** When your hands leave the bench, Bob looks again by himself. If the step looks right, he says what he
+   saw and asks you to confirm; the step only moves on when you choose Next. When the view is unclear he asks for a
+   better angle. He never claims a circuit is safe or unpowered: you confirm those.
 
 ## How it helps people think and learn
 
