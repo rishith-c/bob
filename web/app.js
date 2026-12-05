@@ -677,7 +677,14 @@ $('mic').addEventListener?.('click', (e) => { if (heldMic) { heldMic = false; e.
 // ---- Voice lane (varun/claude): hands-free. With the mic on, just talk: Bob notices speech, records until you pause,
 // then answers. It tracks the room's noise floor, so a fan or a hum doesn't count as talking. It doesn't listen while
 // Bob is talking (his own voice would trigger it) or thinking; hold Space to cut him off instead.
-const VAD = { tick: 50, minLevel: 0.012, ratio: 2.6, sure: 250, endSilence: 900, maxMs: 15000, echoMs: 450 };
+const VAD = { tick: 50, minLevel: 0.012, ratio: 2.6, sure: 250, endSilence: 900, maxMs: 15000, echoMs: 450, roomTicks: 80 };
+// The room's level: the quieter fifth of the last 4 s. Chatter across the room has few true gaps, so it lifts this and
+// stops counting as someone talking to Bob; a person at the mic is much louder than it and still gets through.
+function roomLevel() {
+  const r = vad.room;
+  if (r.length < 20) return 0;
+  return [...r].sort((a, b) => a - b)[Math.floor(r.length * 0.2)];
+}
 let vad = null;
 function vadLevel() {
   vad.analyser.getFloatTimeDomainData(vad.buf);
@@ -694,7 +701,7 @@ function vadTick() {
       analyser.fftSize = 1024;
       source.connect(analyser);                         // not to the speakers
       vad?.source.disconnect();
-      vad = { sum: 0, n: 0, stream: micStream, source, analyser, buf: new Float32Array(1024), floor: 0.006, loudMs: 0, quietMs: 0, quietUntil: 0 };
+      vad = { room: [], sum: 0, n: 0, stream: micStream, source, analyser, buf: new Float32Array(1024), floor: 0.006, loudMs: 0, quietMs: 0, quietUntil: 0 };
       audioCtx.resume?.();
       if (!$('seen').textContent) $('seen').textContent = 'Mic on. Just talk, and Bob answers when you pause.';
     } catch { return; }
@@ -712,7 +719,9 @@ function vadTick() {
     if (own) stopTalking({ discard: true });
     return;
   }
-  const threshold = Math.max(VAD.minLevel, vad.floor * VAD.ratio);
+  vad.room.push(level);
+  if (vad.room.length > VAD.roomTicks) vad.room.shift();
+  const threshold = Math.max(VAD.minLevel, Math.max(vad.floor, roomLevel()) * VAD.ratio);
   if (!recorder) {
     if (level < threshold) { vad.floor = vad.floor * 0.97 + level * 0.03; return; }   // learn the room
     vad.loudMs = vad.quietMs = vad.sum = vad.n = 0;

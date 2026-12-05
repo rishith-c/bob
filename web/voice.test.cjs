@@ -214,3 +214,21 @@ test('mic: quiet speech on a laptop mic (RMS 0.015) is still heard', async () =>
   await app.sound(0.001, 1200);
   assert.equal(app.sim.heard.length, 1);
 });
+
+test('noisy room: chatter in the background stops counting, while a person at the mic is heard', async () => {
+  const app = await page({ transcript: '' });                          // count what is sent, not the replies
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 400; k++) await app.sound(0.008 + rnd() * 0.022, 50);   // 20 s of hackathon chatter
+  const fromChatter = app.sim.heard.length;
+  assert.ok(fromChatter <= 1, `chatter was sent ${fromChatter} times`);
+  for (let k = 0; k < 30; k++) await app.sound(0.08 + rnd() * 0.05, 50);        // the maker talks at the mic
+  for (let k = 0; k < 30; k++) await app.sound(0.008 + rnd() * 0.022, 50);      // and stops; the chatter goes on
+  assert.equal(app.sim.heard.length, fromChatter + 1);
+});
+
+test('noisy room, worst case: chatter that transcribes as words is still not sent over and over', async () => {
+  const app = await page({ transcript: 'so then we went to the', ask: async () => ({ say: 'Okay.', phase: 'plan' }) });
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 600; k++) await app.sound(0.008 + rnd() * 0.022, 50);   // 30 s of chatter
+  assert.ok(app.sim.heard.length <= 2, `chatter was sent ${app.sim.heard.length} times in 30 s`);
+});
