@@ -56,6 +56,7 @@ JS = r"""
   // Straight down from far above with a long lens (as good as orthographic), footprint = the camera frame's width.
   const cam = camera.clone();
   const widthM = mmW / 1000, heightM = widthM * H / W, dist = 60;
+  if (cam.clearViewOffset) cam.clearViewOffset(); cam.zoom = 1; if (cam.filmOffset) cam.filmOffset = 0;
   cam.fov = 2 * Math.atan(heightM / 2 / dist) * 180 / Math.PI; cam.aspect = W / H; cam.near = 1; cam.far = 200;
   cam.position.set(0, dist, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
   // Parts only, on white.
@@ -65,8 +66,14 @@ JS = r"""
   scene.traverse((o) => { if (!keep.has(o) && o.visible && (o.isMesh || o.isLine || o.isPoints || o.isSprite)) { o.visible = false; hidden.push(o); } });
   let Color = null; scene.traverse((o) => { if (!Color && o.material && o.material.color && o.material.color.isColor) Color = o.material.color.constructor; });
   const bg = scene.background, clear = Color ? renderer.getClearColor(new Color()) : null, alpha = renderer.getClearAlpha();
+  // A part still fading in (or stuck faded out) is measured anyway, and reported.
+  const faded = {}, mats = [];
+  for (const o of d.parts.values()) if (o.userData.seen && o.visible) o.traverse((m) => { for (const mat of [].concat(m.material || [])) {
+    if (mat.opacity < 0.99) faded[o.userData.seen.id] = Math.round(mat.opacity * 100) / 100;
+    mats.push([mat, mat.opacity, mat.transparent]); mat.opacity = 1; mat.transparent = false; } });
   scene.background = null; renderer.setClearColor(0xffffff, 1);
   renderer.render(scene, cam);
+  for (const [mat, op, tr] of mats) { mat.opacity = op; mat.transparent = tr; }
   const shot = document.createElement('canvas'); shot.width = 1280; shot.height = Math.round(1280 * H / W);
   const g = shot.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0, shot.width, shot.height);
   scene.background = bg; if (clear && clear.isColor) renderer.setClearColor(clear, alpha); for (const o of hidden) o.visible = true;
@@ -87,7 +94,7 @@ JS = r"""
     o.traverse((m) => { if (!m.isMesh || !m.geometry) return; if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox, e = m.matrixWorld.elements;
       for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) min = Math.min(min, e[1] * x + e[5] * y + e[9] * z + e[13]); });
     (lowest ||= {})[o.userData.seen.id] = Math.round(min * 10000) / 10; }
-  return { mmW, frameAspect, real: seen, twin, lowest, cameraPng, twinPng: small.toDataURL('image/jpeg', 0.85).split(',')[1] };
+  return { mmW, frameAspect, real: seen, twin, lowest, faded, hidden: document.hidden, cameraPng, twinPng: small.toDataURL('image/jpeg', 0.85).split(',')[1] };
 })()
 """
 
@@ -122,6 +129,8 @@ def main():
     for name, key in (('camera', 'cameraPng'), ('twin', 'twinPng')):
         if r.get(key):
             path = f"{a.out}-{name}.jpg"; open(path, 'wb').write(base64.b64decode(r[key])); print(f'saved {os.path.abspath(path)}')
+    if r.get('faded'): print('invisible in the app right now (opacity):', r['faded'])
+    if r.get('hidden'): print('note: the Bob window is hidden or covered, so its animations are paused')
     print('PASS' if not bad else f'FAIL: {bad} part(s) off')
     return 1 if bad else 0
 
