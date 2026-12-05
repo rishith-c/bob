@@ -136,8 +136,9 @@ test('validation drops bad fields and clamps coordinates', async () => {
 test('a crashed process is resumed with its session id', async () => {
   const brain = fresh('crash');
   await brain.ask({ text: 'one' });
-  const r2 = await brain.ask({ text: 'two' }); // the fake exits on its 2nd turn -> demo reply for this turn
-  assert.equal(r2.simulated, true);
+  const r2 = await brain.ask({ text: 'two' }); // the fake exits on its 2nd turn -> Bob asks to hear it again
+  assert.equal(r2.simulated, false);           // never the scripted demo once the real Bob has answered
+  assert.equal(r2.retry, true);
   const r3 = await brain.ask({ text: 'three' });
   assert.equal(r3.simulated, false);
   const starts = readLog().filter((l) => l.start);

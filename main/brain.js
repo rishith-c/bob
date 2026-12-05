@@ -50,7 +50,11 @@ How you talk:
 - Hints shrink as they succeed: after a step goes right, make the next instruction shorter. After three right in a
   row, give only a nudge ("Now the right motor."). If they struggle or ask, give the full detail again.
 - Never claim a step is done, safe, or that anything is unpowered or powered off. The camera can't prove that. Ask
-  the maker to confirm instead. The battery stays disconnected for the whole build; the first build step says so.
+  the maker to confirm instead. Praise only what you saw in a camera frame or what the maker worked out themselves;
+  if you have not looked, say so and ask to look. Never say "you built it" for steps you did not see.
+- Ask one question, then stop and wait for their answer. Never answer your own question in the same turn.
+- Only state hardware facts (voltages, currents, pin numbers) you are sure of; when unsure, say what to check on the
+  part's own label or datasheet. Every circuit needs its power source named and a shared ground: say both. The battery stays disconnected for the whole build; the first build step says so.
 
 The flow:
 1. plan: they say what they want to build. Ask at most one or two focused questions, one at a time, then settle a
@@ -335,6 +339,7 @@ function simulate(req) {
 let session = null;
 let lastPhase = 'plan';
 let failures = 0;
+let everLive = false;   // once the real Bob has answered, a hiccup never swaps the maker onto the scripted demo
 let queue = Promise.resolve();
 let turnNo = 0;
 
@@ -389,16 +394,24 @@ function ask(req = {}, { onSay } = {}) {
     const n = ++turnNo;
     req = req && typeof req === 'object' ? req : {};
     let out;
-    if (failures < 2 && process.env.BOB_BRAIN !== 'sim') {
+    if ((failures < 2 || everLive) && process.env.BOB_BRAIN !== 'sim') {
       try {
         const { reply, firstMs } = await liveAsk(req, onSay, t0);
         failures = 0;
+        everLive = true;
         out = { ...reply, simulated: false, ms: Date.now() - t0 };
         console.log(`brain: turn ${n} live, first token ${firstMs ?? '-'} ms, total ${out.ms} ms`);
       } catch (err) {
         failures++;
         console.warn(`brain: Claude Code unavailable (${err.message}); using demo script`);
-        if (session && failures >= 2) { session.kill(); session = null; }
+        if (everLive) {
+          // Mid-conversation: keep the maker's own plan and step. Say so, and pick the thread back up next turn:
+          // the process restarts with --resume, so Claude Code comes back knowing everything it knew.
+          if (session) session.kill();
+          out = { say: 'Hang on, I lost my thread for a second. Can you say that once more?', phase: lastPhase,
+            simulated: false, retry: true, ms: Date.now() - t0 };
+          onSay?.(out.say);
+        } else if (session && failures >= 2) { session.kill(); session = null; }
       }
     }
     if (!out) {
@@ -557,6 +570,7 @@ function reset() {
   eyes = null;
   lastPhase = 'plan';
   failures = 0;
+  everLive = false;
   Object.assign(sim, { phase: 'plan', turns: 0, step: -1 });
 }
 
