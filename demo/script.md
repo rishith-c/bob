@@ -34,8 +34,8 @@ from take to take. The demo-mode line is given next to them so you know what to 
 | 0:58-1:06 | **Before you start.** Missing parts, tools and safety list under the caption. Bob waits. | Click "Start building". Then say "Ready." | "Before we start: check these, then say ready." (code, caption). Spoken list includes "Keep the battery unplugged until the very last step." and ends "Check these yourself, then say ready." (code) |
 | 1:06-1:14 | **Fly-in.** The camera flies down into the twin. Step 1 is large. The counter shows "1 of N". | Nothing. | Step 1 is always "unplug the battery" (live). Demo-mode line: "Before we start, unplug the battery and the Pi's power. Tell me when both are out." (code, demo/steps.json) |
 | 1:14-1:22 | **Bob never says it's safe.** Overlay text: "A camera can't see power. You confirm." | Unplug both. Click "Look". Then click "Next" (or "Continue anyway"). | Live: Bob's eyes are told never to claim a circuit is unpowered, so he asks you to confirm (words vary). On the steps.json `power` step the line is fixed: "A camera cannot confirm that the circuit is unpowered." Spoken: "Please confirm the battery is unplugged and set aside." (code, main/brain.js). See Gaps. |
-| 1:22-1:36 | **Bob checks by looking.** On a placing step, the camera view zooms into the spot Bob checks. If unsure he tilts his head, and Next becomes "Continue anyway". The maker fixes the part. When the hands leave the bench, Bob looks again by himself and nods. | Do the step with a hand half over the part. Click "Next". Fix it, lift your hands. | "Let me take a closer look." (code). Then a question when unsure (live). Demo-mode example: "Can you turn the bracket so the two holes face the camera?" (code, main/vision.js). After the hands-off check: "Does that match your build? Choose Next when you are ready." (code) |
-| 1:36-1:46 | **Sound off, shorter hints.** Click the speaker button (it gets a slash). Three quick steps with captions only. Overlay: "Sound off. Captions carry it." then "Hints get shorter as you get them right." | Mute. Do three steps, click "Next" after each. | The hints shrink after each step you get right (live), e.g. a full line like "Press the wheel onto the motor shaft, flat side to flat side." down to a nudge like "Now the right motor." (the example in Bob's system prompt). |
+| 1:22-1:36 | **Bob checks by looking.** On a placing step, Bob asks when the view is unclear. The maker fixes the part and lifts their hands. A clear hands-free check can advance to the next step. | Do the step with a hand half over the part. Click "Next". Fix it, lift your hands. | "Let me take a closer look." (code). Then a question when unsure (live). Demo-mode example: "Can you turn the bracket so the two holes face the camera?" (code, main/vision.js). |
+| 1:36-1:46 | **Sound off, shorter hints.** Click the speaker button (it gets a slash). Show captions over several steps. Overlay: "Sound off. Captions carry it." then "Hints get shorter as you get them right." | Mute. Complete the steps. | Live hints can shorten as you improve. In the sample build, after three consecutive steps, a step with a short form uses it; safety steps keep their full wording. |
 | 1:46-1:52 | **Pin close-up.** On a wiring step, the twin pushes in on the exact Pi pin under a small raking light. | Plug the jumper in. | A wiring step that names both ends (live). Demo-mode line: "Run a jumper from the driver's GND terminal to Pi physical pin 14." (code, demo/steps.json) |
 | 1:52-2:00 | **Pause.** The button reads "Paused", the step buttons dim, Bob rests. End card: "Bob. Your hands do the build." Team names, track. | Click the pause button in the dock. | Silent. |
 
@@ -80,10 +80,10 @@ The pill shows "Demo mode" (tooltip: "simulated voice").
 5. Click **"Next"** for each step. On step 3 (bracket), click **"Look"** for the orientation question: "The sample
    bracket is partly obscured, so its holes are unclear." Spoken: "Can you turn the bracket so the two holes face the
    camera?" (code, main/vision.js, labelled "Demo mode (no camera frame)").
-6. Last line: "That's the whole sample robot chassis. Check every screw yourself before you connect the battery." (code)
+6. Last line: "That's the whole sample robot chassis. When you're done testing, unplug the motor power first, then the board." (code)
 
-What the sample build can't show: shorter hints (it says the full steps.json line every time), the hands-off auto check,
-and a question at the inventory (use Look on step 3 instead). Say "demo mode" out loud if you use it.
+The sample build can show shorter hints after three consecutive steps, but not the hands-off auto check or a question
+at inventory (use Look on step 3 instead). Say "demo mode" out loud if you use it.
 
 ## 30-second cut
 
@@ -98,9 +98,8 @@ and a question at the inventory (use Look on step 3 instead). Say "demo mode" ou
 
 ## Gaps
 
-- **Shorter hints are live-only.** Only Claude Code (or the Agent) shortens hints. The scripted demo and the sample
-  build say each steps.json line in full. To show it offline, steps need a short form: `demo/steps.json` (new field,
-  a contract change) plus `main/brain.js` `simulate()` and `web/app.js` `advanceStep()`.
+- **Shorter sample hints are conditional.** After three consecutive steps, the sample build uses a step's `short` form
+  when available. Skipping or overriding an uncertain check resets the run; safety steps have no short form.
 - **No question at the sample inventory.** `scripted()` in `web/app.js` returns no `ask`. The driver question exists
   only in `main/brain.js` `simulate()`, which runs only when Claude Code and the Agent both fail. In the sample build,
   the orientation question comes from Look on the plate, bracket or motor steps (`main/vision.js`).
@@ -111,13 +110,7 @@ and a question at the inventory (use Look on step 3 instead). Say "demo mode" ou
   likely hold the bench shot with the photo still showing, and the Pi and pin 14 shots may push in on an empty spot.
   Check on the Mac before using the sample build on camera. Files: `web/app.js`, `library/`,
   `web/scene/twin-scene.js` (`stepShown`).
-- **The fixed power line keys on the step id `power`.** `main/brain.js` `look()`, `main/vision.js` and `web/app.js`
-  (`nextStep`, `autoCheck`) treat only `id: "power"` as "maker confirms, no camera check". A live plan names its own
-  step ids, so on a live unplug step Next runs a camera check and Bob's eyes answer in their own words (still never
-  claiming it's unpowered, per the eyes prompt). Fix: have the brain prompt in `main/brain.js` use `id: "power"` for
-  the unplug step, or match the step by its check text.
+- **Power confirmation.** The app skips automatic camera checks for `power` and for checks marked "maker confirms" or
+  mentioning unplugging or disconnecting. The maker must confirm those steps; the camera cannot establish power state.
 - **Pause by voice** works only with the live brain. The scripted demo never pauses, and the mic is off while paused.
   The pause button always works.
-- **docs/submission.md is out of date on the check.** It says Bob "moves on" when a step is plainly done. Current
-  `web/app.js` (`autoCheck`) asks "Does that match your build? Choose Next when you are ready." and waits for the
-  maker. Update `docs/submission.md` to match.
