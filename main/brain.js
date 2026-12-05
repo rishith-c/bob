@@ -16,7 +16,7 @@ const STEP_ACTIONS = ['place', 'attach', 'screw', 'plug', 'flip', 'inspect'];
 const SHOTS = ['overview', 'close', 'orbit', 'top'];
 const FACES = ['top', 'bottom', 'side', 'end']; // which face of a part points at the camera
 const DEFAULT_PARTS = ['raspberry-pi-5', 'raspberry-pi-4', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n',
-  'hc-sr04', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
+  'hc-sr04', 'pca9685', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
   'm3-standoff', 'm3-screw', 'jumper-mm', 'jumper-mf'];
 const MODEL = process.env.BOB_BRAIN_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.BOB_BRAIN_EFFORT || 'low';
@@ -81,7 +81,9 @@ The flow:
 Use "pause" when they want a break.
 
 Known part ids: ${libraryParts().join(', ')}. Use these ids when a part matches (mg996r is the common black
-metal-gear hobby servo with a brown, red and orange lead). For a real part that is not on the list, still report it:
+metal-gear hobby servo with a brown, red and orange lead; pca9685 is the 16-channel servo driver board: a long narrow
+board, about 62 x 25 mm, with sixteen columns of 3-pin headers in yellow, red and black along one long edge, a screw
+terminal and a tall capacitor. It is not a breadboard, a relay board or a motor driver). For a real part that is not on the list, still report it:
 give it a short kebab-case id of your own and a plain label. Never drop a part you can see, and never ask what a part
 is when you can recognise it.
 
@@ -341,6 +343,40 @@ function simulate(req) {
 // ---------- public API ----------
 
 let session = null;
+
+// Hardware reference: datasheet-checked facts (main/hardware.json) for the parts on the bench, handed to Bob once per
+// part with his next turn, plus the wiring recipe that fits those parts.
+const hardware = require('./hardware');
+const bench = new Set();
+const briefed = new Set();
+let recipeId = null;
+const noteParts = (ids) => { for (const id of ids || []) if (typeof id === 'string' && id) bench.add(id); };
+function recipeText(r) {
+  const lines = [`Recipe "${r.title}": ${r.summary || ''}`];
+  if (r.why_separate_supply) lines.push(`Why a separate supply: ${r.why_separate_supply}`);
+  if (Array.isArray(r.parts)) lines.push(`Needs: ${r.parts.map((p) => `${p.qty > 1 ? p.qty + ' x ' : ''}${p.id}${p.note ? ` (${p.note})` : ''}`).join('; ')}.`);
+  (r.steps || []).forEach((st, i) => lines.push(`${i + 1}. ${st.say} Check: ${st.check}${st.ask ? ` Ask: ${st.ask}` : ''}${st.why ? ` Why: ${st.why}` : ''}`));
+  if (Array.isArray(r.power_on)) lines.push(`Power on in this order: ${r.power_on.join(' ')}`);
+  if (Array.isArray(r.power_off)) lines.push(`Power off: ${r.power_off.join(' ')}`);
+  if (r.code && Array.isArray(r.code.lines)) lines.push(`Test code (${r.code.file}, run with ${r.code.run}):\n${r.code.lines.join('\n')}`);
+  if (Array.isArray(r.unverified) && r.unverified.length) lines.push(`Not verified, say so if it comes up: ${r.unverified.join(' ')}`);
+  return lines.join('\n');
+}
+function reference() {
+  const out = [];
+  const fresh = [...bench].filter((id) => !briefed.has(id));
+  fresh.forEach((id) => briefed.add(id));
+  const facts = hardware.factsFor(fresh);
+  if (facts) out.push(facts);
+  const recipe = hardware.recipeFor([...bench]);
+  if (recipe && recipe.id !== recipeId) { recipeId = recipe.id; out.push(recipeText(recipe)); }
+  if (!out.length) return '';
+  return `[Reference for Bob. The maker did not say this and you never read it out. It is checked against the makers'
+datasheets: use these exact pins, voltages and limits over your own memory. When the recipe fits what the maker wants,
+build plan.steps from it in order, in your own short words, keeping each step's check. Teach from the "Ask" and "Why"
+lines: ask first, explain after they answer.]\n${out.join('\n\n')}`;
+}
+
 let lastPhase = 'plan';
 let failures = 0;
 let everLive = false;   // once the real Bob has answered, a hiccup never swaps the maker onto the scripted demo
@@ -366,6 +402,8 @@ async function liveAsk(req, onSay, t0) {
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
   content.push({ type: 'text', text: `[phase: ${lastPhase}${image ? '; overhead camera frame attached' : ''}] ${text || (image ? 'Here is the overhead camera frame.' : '(silence)')}` });
+  const ref = reference();
+  if (ref) content.push({ type: 'text', text: ref });
 
   let said = false;
   const onDelta = (partial) => {
@@ -389,6 +427,8 @@ async function liveAsk(req, onSay, t0) {
     const plain = spoken(String(res.text || '').replace(/[{}[\]"]/g, ' ')).split(/(?<=[.?!])\s/).slice(0, 2).join(' ');
     reply = { say: plain && plain.length < 300 ? plain : 'Sorry, I lost my thread. Can you say that again?' };
   }
+  if (reply.inventory) noteParts(reply.inventory.seen.map((p) => p.id));
+  if (reply.plan && Array.isArray(reply.plan.parts)) noteParts(reply.plan.parts.map((p) => (p && p.id) || p));
   return { reply, firstMs: res.firstMs };
 }
 
@@ -537,11 +577,12 @@ part's long axis points towards its front end (boards: the USB end; servo: the e
       const out = crops.map(() => ({}));
       for (const p of o.parts) {
         if (!p || !Number.isInteger(p.i) || !out[p.i]) continue;
-        if (str(p.id, 80)) out[p.i].id = str(p.id, 80);
+        if (str(p.id, 80)) { out[p.i].id = str(p.id, 80); if (out[p.i].id !== crops[p.i].id) { bench.delete(crops[p.i].id); briefed.delete(crops[p.i].id); } }
         if (str(p.label, 80)) out[p.i].label = str(p.label, 80);
         if (FACES.includes(p.face)) out[p.i].face = p.face;
         if (typeof p.angle === 'number' && Number.isFinite(p.angle)) out[p.i].angle = Math.max(-360, Math.min(360, p.angle));
       }
+      noteParts(out.map((o) => o.id));
       console.log(`brain: close-ups of ${crops.length} parts, ${Date.now() - t0} ms`);
       return out;
     } catch (err) {
@@ -578,6 +619,7 @@ If it is a hand, a tool, a cable end, packaging, a shadow or nothing you can nam
       const id = o && str(o.id, 80);
       console.log(`brain: new thing on the bench -> ${id || 'not a part'}, ${Date.now() - t0} ms`);
       if (!id) return null;
+      noteParts([id]);
       return {
         id, label: str(o.label, 80) || id, face: FACES.includes(o.face) ? o.face : 'top',
         angle: typeof o.angle === 'number' && Number.isFinite(o.angle) ? Math.max(-360, Math.min(360, o.angle)) : 0,
@@ -614,7 +656,8 @@ function reset() {
   lastPhase = 'plan';
   failures = 0;
   everLive = false;
+  bench.clear(); briefed.clear(); recipeId = null;
   Object.assign(sim, { phase: 'plan', turns: 0, step: -1 });
 }
 
-module.exports = { ask, look, detail, spot, available, reset, warm, _internal: { zoomBox, normalizeReply, extractJson, earlySay, findClaude, systemPrompt, subscriptionEnv } };
+module.exports = { ask, look, detail, spot, available, reset, warm, _internal: { noteParts, reference, zoomBox, normalizeReply, extractJson, earlySay, findClaude, systemPrompt, subscriptionEnv } };

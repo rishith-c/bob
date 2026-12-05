@@ -1,0 +1,1724 @@
+{
+  "version": 1,
+  "checked": "2026-12-05",
+  "about": "Hardware facts for Bob. Every number comes from the source listed on its part. A field that no source gives is left out on purpose: say 'check the label or datasheet' instead of guessing.",
+  "parts": {
+    "raspberry-pi-4": {
+      "name": "Raspberry Pi 4 Model B",
+      "what": "Small Linux computer with a 40-pin GPIO header; its GPIO pins are 3.3 V logic.",
+      "power": {
+        "supply": "5 V via USB-C, rated 3 A or more (the 5 V header pins can also feed 5 V in)",
+        "typical": "600 mA bare board",
+        "usb_max": "1.2 A total for USB peripherals",
+        "gpio": "3.3 V logic, not 5 V tolerant; 50 mA total for all GPIO pins (per-pin max not specified for BCM2711)"
+      },
+      "header": {
+        "pins": 40,
+        "pitch_mm": 2.54,
+        "map": {
+          "1": "3V3",
+          "2": "5V",
+          "3": "GPIO2",
+          "4": "5V",
+          "5": "GPIO3",
+          "6": "GND",
+          "7": "GPIO4",
+          "8": "GPIO14",
+          "9": "GND",
+          "10": "GPIO15",
+          "11": "GPIO17",
+          "12": "GPIO18",
+          "13": "GPIO27",
+          "14": "GND",
+          "15": "GPIO22",
+          "16": "GPIO23",
+          "17": "3V3",
+          "18": "GPIO24",
+          "19": "GPIO10",
+          "20": "GND",
+          "21": "GPIO9",
+          "22": "GPIO25",
+          "23": "GPIO11",
+          "24": "GPIO8",
+          "25": "GND",
+          "26": "GPIO7",
+          "27": "GPIO0",
+          "28": "GPIO1",
+          "29": "GPIO5",
+          "30": "GND",
+          "31": "GPIO6",
+          "32": "GPIO12",
+          "33": "GPIO13",
+          "34": "GND",
+          "35": "GPIO19",
+          "36": "GPIO16",
+          "37": "GPIO26",
+          "38": "GPIO20",
+          "39": "GND",
+          "40": "GPIO21"
+        },
+        "find_pin_1": "Board face up with the header along its top edge (the docs' standard view): pin 1 is the header's lower-left pin, pin 40 the upper-right. Odd pins are on the inner row, even pins on the board-edge row."
+      },
+      "pins": [
+        {
+          "name": "USB-C",
+          "does": "power input, 5 V, supply rated 3 A or more"
+        },
+        {
+          "name": "3V3",
+          "pin": 1,
+          "does": "3.3 V power out"
+        },
+        {
+          "name": "5V",
+          "pin": 2,
+          "does": "5 V rail: power out to small peripherals, or 5 V power in to the Pi"
+        },
+        {
+          "name": "5V",
+          "pin": 4,
+          "does": "same as pin 2"
+        },
+        {
+          "name": "GND",
+          "pin": 6,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 9,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO17",
+          "pin": 11,
+          "does": "general purpose 3.3 V pin; code uses the number 17"
+        },
+        {
+          "name": "GPIO18",
+          "pin": 12,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GPIO27",
+          "pin": 13,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GND",
+          "pin": 14,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO22",
+          "pin": 15,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GPIO23",
+          "pin": 16,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "3V3",
+          "pin": 17,
+          "does": "3.3 V power out"
+        },
+        {
+          "name": "GND",
+          "pin": 20,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 25,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 30,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO12",
+          "pin": 32,
+          "does": "general purpose pin, also PWM0 output"
+        },
+        {
+          "name": "GPIO13",
+          "pin": 33,
+          "does": "general purpose pin, also PWM1 output"
+        },
+        {
+          "name": "GND",
+          "pin": 34,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 39,
+          "does": "ground"
+        }
+      ],
+      "rules": [
+        "Code uses GPIO numbers, not physical pins: GPIO17 is pin 11.",
+        "Join every external supply's minus to a Pi GND pin.",
+        "Wire with the Pi unplugged."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Jumper on a 5 V pin (2 or 4) instead of a GND or GPIO pin",
+          "spot": "a jumper on the board-edge row at the pin-1 end: the first two outer pins are both 5 V"
+        },
+        {
+          "mistake": "Counting pins from the wrong end of the header",
+          "spot": "jumpers sitting near the USB-port end when the plan's pins are near the pin-1 end"
+        },
+        {
+          "mistake": "No shared ground with the external supply",
+          "spot": "no jumper from any GND pin (6, 9, 14, 20, 25, 30, 34, 39) to the supply's minus rail"
+        }
+      ],
+      "never": [
+        "Never put 5 V on a GPIO pin: it can permanently damage the Pi.",
+        "Never power a motor or servo from a GPIO pin or the 5 V pins."
+      ],
+      "sources": [
+        "https://www.raspberrypi.com/documentation/computers/raspberry-pi.html",
+        "https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008344-DS-2-raspberry-pi-4-product-brief.pdf",
+        "https://gpiozero.readthedocs.io/en/stable/cli_pinout.html"
+      ],
+      "notes": [
+        "Per-pin GPIO current: the docs' Outputs paragraph says 'up to 16 mA' per pin, but its safe-current table lists the Pi 4 (BCM2711) per-pin maximum as 'Not specified' with 50 mA total. Use 50 mA total and keep each pin to signals.",
+        "Product brief: a good 2.5 A supply can be used if USB peripherals draw under 500 mA in total; 3 A is the documented minimum otherwise.",
+        "Header map is the gpiozero pinout output for the 40-pin J8 header; all 40 pins match pinout.xyz and the official pin-functions table rows checked (1, 2, 4, 6, 9, 11 to 17).",
+        "Pin-1 position is the official docs' text: header along the top edge of standard boards, 'Pin 1 is located in the lower-left corner of the header'. No source gives a camera-visible marking such as a pad shape."
+      ]
+    },
+    "raspberry-pi-5": {
+      "name": "Raspberry Pi 5",
+      "what": "Small Linux computer with the standard 40-pin header; GPIO is 3.3 V logic through the RP1 chip.",
+      "power": {
+        "supply": "5 V 5 A via USB-C with Power Delivery (official 27 W supply recommended)",
+        "typical": "800 mA bare board",
+        "usb_max": "1.6 A on a 5 A supply, 600 mA on any other",
+        "gpio": "3.3 V logic, not 5 V tolerant; 50 mA total for all GPIO pins (per-pin max not specified for RP1)"
+      },
+      "header": {
+        "pins": 40,
+        "pitch_mm": 2.54,
+        "same_as": "raspberry-pi-4",
+        "find_pin_1": "Same as the Pi 4: board face up, header along its top edge, pin 1 is the header's lower-left pin; odd pins inner row, even pins edge row."
+      },
+      "pins": [
+        {
+          "name": "USB-C",
+          "does": "power input, 5 V 5 A with Power Delivery"
+        },
+        {
+          "name": "3V3",
+          "pin": 1,
+          "does": "3.3 V power out"
+        },
+        {
+          "name": "5V",
+          "pin": 2,
+          "does": "5 V rail: power out, or 5 V power in"
+        },
+        {
+          "name": "5V",
+          "pin": 4,
+          "does": "same as pin 2"
+        },
+        {
+          "name": "GND",
+          "pin": 6,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 9,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO17",
+          "pin": 11,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GPIO27",
+          "pin": 13,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GND",
+          "pin": 14,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO22",
+          "pin": 15,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "GPIO23",
+          "pin": 16,
+          "does": "general purpose 3.3 V pin"
+        },
+        {
+          "name": "3V3",
+          "pin": 17,
+          "does": "3.3 V power out"
+        },
+        {
+          "name": "GND",
+          "pin": 20,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 25,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 30,
+          "does": "ground"
+        },
+        {
+          "name": "GPIO12",
+          "pin": 32,
+          "does": "general purpose pin, also PWM0 output"
+        },
+        {
+          "name": "GPIO13",
+          "pin": 33,
+          "does": "general purpose pin, also PWM1 output"
+        },
+        {
+          "name": "GND",
+          "pin": 34,
+          "does": "ground"
+        },
+        {
+          "name": "GND",
+          "pin": 39,
+          "does": "ground"
+        }
+      ],
+      "rules": [
+        "Physical pin numbers are not GPIO numbers: GPIO17 is physical pin 11.",
+        "Use a 5 V 5 A supply; on a weaker supply the Pi 5 cuts USB power to 600 mA.",
+        "Join every external supply's minus to a Pi GND pin when it shares signals with the Pi."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Jumper on a 5 V pin (2 or 4)",
+          "spot": "a jumper on the board-edge row at the pin-1 end"
+        },
+        {
+          "mistake": "Counting from the wrong end of the header",
+          "spot": "jumpers near the USB-port end when the plan's pins are near pin 1"
+        },
+        {
+          "mistake": "Using a phone charger instead of a 5 A supply",
+          "spot": "the camera cannot read a supply rating: ask the maker to read the label"
+        }
+      ],
+      "never": [
+        "Never put 5 V on a GPIO pin.",
+        "Never power motors from GPIO or the 5 V pins; a motor driver and its own battery do that."
+      ],
+      "sources": [
+        "https://www.raspberrypi.com/documentation/computers/raspberry-pi.html",
+        "https://www.raspberrypi.com/products/raspberry-pi-5/",
+        "https://gpiozero.readthedocs.io/en/stable/cli_pinout.html"
+      ],
+      "notes": [
+        "The docs' pin-functions table is shared by all 40-pin boards; Pi 5 GPIO numbering matches the Pi 4."
+      ]
+    },
+    "arduino-uno": {
+      "name": "Arduino UNO R3",
+      "what": "ATmega328P microcontroller board with 5 V I/O, 14 digital pins (6 with PWM) and 6 analog inputs.",
+      "power": {
+        "supply": "USB-B (5.5 V max) or the barrel jack / VIN at 7 to 12 V (20 V absolute maximum, not recommended)",
+        "logic": "5 V I/O",
+        "gpio_current": "20 mA DC per I/O pin"
+      },
+      "pins": [
+        {
+          "name": "IOREF",
+          "header": "power",
+          "does": "logic reference, tied to 5 V"
+        },
+        {
+          "name": "RESET",
+          "header": "power",
+          "does": "reset"
+        },
+        {
+          "name": "3V3",
+          "header": "power",
+          "does": "3.3 V rail"
+        },
+        {
+          "name": "5V",
+          "header": "power",
+          "does": "5 V rail, between 3V3 and GND"
+        },
+        {
+          "name": "GND",
+          "header": "power",
+          "does": "ground (two of them next to 5V; another beside AREF)"
+        },
+        {
+          "name": "VIN",
+          "header": "power",
+          "does": "7 to 12 V input, same as the barrel jack"
+        },
+        {
+          "name": "D9",
+          "header": "digital",
+          "does": "digital pin 9; Arduino's servo examples use it for the signal"
+        },
+        {
+          "name": "A0",
+          "header": "analog",
+          "does": "analog input 0"
+        }
+      ],
+      "rules": [
+        "Servos run from an external supply, not the board; join that supply's minus to an Arduino GND.",
+        "The Servo library disables analogWrite on the pins of the timer it uses (pins 9 and 10 on the UNO)."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Servo red wire on the Arduino 5V pin",
+          "spot": "the servo's red lead ends at the power header between 3V3 and GND"
+        },
+        {
+          "mistake": "Jumper in VIN instead of 5V",
+          "spot": "jumper at the end of the power header, past both GND sockets"
+        },
+        {
+          "mistake": "Signal in the wrong digital socket",
+          "spot": "count the socket against the printed numbers beside the digital header"
+        }
+      ],
+      "never": [
+        "Never put more than 5 V on an I/O pin, or draw more than 20 mA from one.",
+        "Never feed VIN above 12 V for normal use."
+      ],
+      "sources": [
+        "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf",
+        "https://github.com/arduino/docs-content/blob/main/content/hardware/uno/boards/uno-rev3/tech-specs.yml",
+        "https://docs.arduino.cc/learn/electronics/servo-motors/",
+        "https://github.com/arduino-libraries/Servo/blob/master/src/Servo.h",
+        "https://github.com/arduino-libraries/Servo/blob/master/docs/readme.md"
+      ],
+      "notes": [
+        "Datasheet rev 5 (2026-11-12) gives VIN 7 to 12 V with 20 V absolute maximum; maximum power consumption is left as 'xx' in that datasheet, so no board current is listed here.",
+        "Sources disagree on servo power: the Servo library readme says the red wire can go to the Arduino 5V pin for one or two servos, while Arduino's servo guide says servo current is not safe to draw from the board and uses an external supply. Bob follows the guide: external supply, grounds joined (the readme also says join the grounds)."
+      ]
+    },
+    "mg996r": {
+      "name": "TowerPro MG996R servo",
+      "what": "Standard-size metal-gear hobby servo, about 120 degrees of travel, three-wire JR-style plug.",
+      "power": {
+        "supply": "5 to 6 V (datasheet 4.8 to 7.2 V; TowerPro page 4.8 to 6.6 V)",
+        "running": "500 to 900 mA at 6 V (datasheet)",
+        "stall": "2.5 A at 6 V (datasheet; TowerPro page says 1.4 A): size the supply for 2.5 A",
+        "signal": "20 ms (50 Hz) period"
+      },
+      "pins": [
+        {
+          "name": "signal",
+          "wire": "orange",
+          "does": "PWM signal in"
+        },
+        {
+          "name": "power",
+          "wire": "red",
+          "does": "plus, 5 to 6 V from the servo supply"
+        },
+        {
+          "name": "ground",
+          "wire": "brown",
+          "does": "minus, shared with the controller's GND"
+        }
+      ],
+      "specs": {
+        "stall_torque": "9.4 kgf cm at 4.8 V, 11 kgf cm at 6 V",
+        "speed": "0.17 s/60 deg at 4.8 V, 0.14 s/60 deg at 6 V",
+        "weight_g": 55,
+        "size_mm": "40.7 x 19.7 x 42.9",
+        "temp": "0 to 55 C"
+      },
+      "rules": [
+        "Power it from its own 5 to 6 V supply that can give 2.5 A, never from a Pi pin.",
+        "Join the servo supply's minus to the controller's GND: the signal needs a shared ground.",
+        "Start with 1 to 2 ms pulses and calibrate the end angles; don't drive it into its end stops (that is a stall)."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Plug the wrong way round (brown on the signal)",
+          "spot": "the jumper on the controller's signal pin traces back to the brown wire, not the orange"
+        },
+        {
+          "mistake": "Red wire on the Pi's 5 V pin",
+          "spot": "the red lead's jumper ends on Pi header pin 2 or 4"
+        },
+        {
+          "mistake": "No common ground",
+          "spot": "the brown lead and supply minus share a rail, but no jumper runs from that rail to a controller GND pin"
+        }
+      ],
+      "never": [
+        "Never exceed 6.6 V (TowerPro) / 7.2 V (datasheet): a 2S LiPo straight on the red wire is too much (8.4 V when full).",
+        "Never power it from a Raspberry Pi 5 V or GPIO pin.",
+        "Never hold the horn against its stop while powered: that is the 2.5 A stall."
+      ],
+      "sources": [
+        "https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf",
+        "https://www.towerpro.com.tw/product/mg996r/"
+      ],
+      "notes": [
+        "Sources disagree: the widely used MG996R datasheet gives 4.8 to 7.2 V, 500 to 900 mA running and 2.5 A stall at 6 V, 0.17/0.14 s per 60 deg, 5 us dead band; TowerPro's own product page gives 4.8 to 6.6 V, 170 mA no-load, 1.4 A stall, 0.19/0.15 s per 60 deg, 1 us dead band. Design for the worse case: 6.6 V ceiling, 2.5 A stall.",
+        "Neither source gives the pulse width for each angle; the datasheet gives only the 20 ms period and 'approximately 120 degrees (60 in each direction)'. TowerPro's forum admin says 0 to 159 degrees. Calibrate on the real servo.",
+        "Neither source gives a minimum signal-high voltage; the datasheet figure labels the waveform '4.8 V to 7.2 V Power and Signal'. gpiozero's docs wire servo signal straight to a 3.3 V GPIO. Not verified for this servo from maker documents."
+      ]
+    },
+    "sg90": {
+      "name": "TowerPro SG90 micro servo",
+      "what": "9 g plastic-gear micro servo, about 180 degrees of travel, three-wire plug.",
+      "power": {
+        "supply": "4.8 V (about 5 V)",
+        "signal": "20 ms (50 Hz) period; about 1 ms = -90, 1.5 ms = 0 (middle), about 2 ms = +90; dead band 10 us"
+      },
+      "pins": [
+        {
+          "name": "signal",
+          "wire": "orange",
+          "does": "PWM signal in"
+        },
+        {
+          "name": "power",
+          "wire": "red",
+          "does": "plus, about 5 V"
+        },
+        {
+          "name": "ground",
+          "wire": "brown",
+          "does": "minus, shared with the controller's GND"
+        }
+      ],
+      "specs": {
+        "stall_torque": "1.8 kgf cm",
+        "speed": "0.1 s/60 deg",
+        "weight_g": 9,
+        "size_mm": "22.2 x 11.8 x 31",
+        "temp": "0 to 55 C"
+      },
+      "rules": [
+        "Give it an external 5 V supply; Arduino's guide says servo current is not safe to draw from the board.",
+        "Join the servo supply's minus to the controller's GND."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Plug reversed",
+          "spot": "the brown wire's jumper goes to the signal pin"
+        },
+        {
+          "mistake": "No common ground",
+          "spot": "no jumper from the servo's minus rail to a controller GND"
+        },
+        {
+          "mistake": "Horn forced by hand while powered",
+          "spot": "maker's fingers turning the horn while the supply lead is in"
+        }
+      ],
+      "never": [
+        "Never run it on a 2S LiPo or 9 V battery directly.",
+        "Never turn the horn by hand while it is powered."
+      ],
+      "sources": [
+        "https://tams.informatik.uni-hamburg.de/lehre/2023ss/vorlesung/es/doc/sg90.pdf",
+        "https://docs.arduino.cc/learn/electronics/servo-motors/"
+      ],
+      "notes": [
+        "The source is a copy of the TowerPro SG90 datasheet; no current figures are in it, so none are listed. Arduino's guide says a similar 9 g servo idles at 5 to 6 mA and can reach 800 mA under load.",
+        "Pulse widths disagree between copies: this one says about 1 to 2 ms for -90 to +90; other copies give 0.5 to 2.4 ms. Start at 1 to 2 ms and widen only while watching for the servo straining.",
+        "Some sheets list 4.0 to 7.2 V or 4.8 to 6 V; this datasheet gives 4.8 V (about 5 V)."
+      ]
+    },
+    "tt-motor": {
+      "name": "TT DC gearbox motor",
+      "what": "Small yellow DC motor with a 1:48 plastic gearbox and dual output shaft; needs a motor driver, never a bare pin.",
+      "power": {
+        "supply": "3 to 6 V rated",
+        "typical": "150 mA no-load at 3 V, 155 mA at 4.5 V, 160 mA at 6 V",
+        "stall": "1.1 A at 3 V, 1.2 A at 4.5 V, 1.5 A at 6 V"
+      },
+      "pins": [
+        {
+          "name": "lead-1",
+          "does": "motor terminal; swap the two leads to reverse direction"
+        },
+        {
+          "name": "lead-2",
+          "does": "motor terminal"
+        }
+      ],
+      "specs": {
+        "gear_ratio": "1:48",
+        "stall_torque": "0.4 kg cm at 3 V, 0.8 kg cm at 6 V",
+        "size_mm": "70 x 22 x 18",
+        "weight_g": 30.6
+      },
+      "rules": [
+        "Drive it through a motor driver (for example an L298) powered by its own battery.",
+        "If one wheel runs backwards, swap that motor's two leads at the driver."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Motor wired straight to a GPIO pin",
+          "spot": "motor leads running to the Pi or Arduino header instead of the driver's output terminals"
+        },
+        {
+          "mistake": "Loose lead in a screw terminal",
+          "spot": "bare copper visible outside the terminal, or a lead lying beside it"
+        },
+        {
+          "mistake": "Both motors on one driver channel",
+          "spot": "four motor leads in one pair of output terminals"
+        }
+      ],
+      "never": [
+        "Never connect it to a microcontroller pin.",
+        "Never run it above 6 V."
+      ],
+      "sources": [
+        "https://www.adafruit.com/product/3777"
+      ],
+      "notes": [
+        "Adafruit's spec list gives 90 RPM at 3 V and 200 RPM at 6 V (+/-10%); its bench table gives 120 RPM at 3 V and 250 RPM at 6 V no-load. TT motors are sold by many makers; check yours."
+      ]
+    },
+    "l298n": {
+      "name": "L298 dual H-bridge motor driver (L298N module)",
+      "what": "ST L298 dual full-bridge driver; boards sold as 'L298N modules' put it with screw terminals for two DC motors.",
+      "power": {
+        "motor_supply_VS": "up to 46 V; at least input-high + 2.5 V, so 5.8 V or more with 3.3 V logic",
+        "logic_VSS": "4.5 to 7 V; inputs read high from 2.3 V, so 3.3 V logic works; 36 mA max",
+        "current": "2 A DC per channel, 3 A short peak, 4 A total",
+        "drop": "1.8 to 3.2 V lost in the bridge at 1 A, up to 4.9 V at 2 A"
+      },
+      "pins": [
+        {
+          "name": "SENSE-A",
+          "pin": 1,
+          "does": "current sense A"
+        },
+        {
+          "name": "OUT1",
+          "pin": 2,
+          "does": "motor A"
+        },
+        {
+          "name": "OUT2",
+          "pin": 3,
+          "does": "motor A"
+        },
+        {
+          "name": "VS",
+          "pin": 4,
+          "does": "motor supply plus"
+        },
+        {
+          "name": "IN1",
+          "pin": 5,
+          "does": "input A"
+        },
+        {
+          "name": "ENA",
+          "pin": 6,
+          "does": "enable A, low = off"
+        },
+        {
+          "name": "IN2",
+          "pin": 7,
+          "does": "input A"
+        },
+        {
+          "name": "GND",
+          "pin": 8,
+          "does": "ground, motor and logic"
+        },
+        {
+          "name": "VSS",
+          "pin": 9,
+          "does": "logic supply"
+        },
+        {
+          "name": "IN3",
+          "pin": 10,
+          "does": "input B"
+        },
+        {
+          "name": "ENB",
+          "pin": 11,
+          "does": "enable B, low = off"
+        },
+        {
+          "name": "IN4",
+          "pin": 12,
+          "does": "input B"
+        },
+        {
+          "name": "OUT3",
+          "pin": 13,
+          "does": "motor B"
+        },
+        {
+          "name": "OUT4",
+          "pin": 14,
+          "does": "motor B"
+        },
+        {
+          "name": "SENSE-B",
+          "pin": 15,
+          "does": "current sense B"
+        }
+      ],
+      "rules": [
+        "Motor battery plus to VS, battery minus to GND, and the controller's GND to the same GND.",
+        "ENA and ENB must be high for the motors to turn.",
+        "ST requires external fast diodes for motors; check the module has them."
+      ],
+      "mistakes": [
+        {
+          "mistake": "No ground wire between the driver and the Pi or Arduino",
+          "spot": "jumpers on IN1 to IN4 but none from the driver's GND terminal to a controller GND pin"
+        },
+        {
+          "mistake": "Battery wires swapped at the terminal",
+          "spot": "red battery lead in the GND terminal"
+        },
+        {
+          "mistake": "Logic terminal fed from a battery above 7 V",
+          "spot": "a battery lead in the 5 V/logic terminal: ask what the label says"
+        }
+      ],
+      "never": [
+        "Never put more than 7 V on VSS, the logic supply.",
+        "Never exceed 2 A continuous per channel or 4 A total."
+      ],
+      "sources": [
+        "https://www.st.com/resource/en/datasheet/l298.pdf"
+      ],
+      "notes": [
+        "Pin numbers are the L298 chip's Multiwatt15 pins (DS0218 rev 5). The module's screw-terminal labels, its on-board 5 V regulator and its enable jumpers vary by seller and are not in ST's datasheet: read the module's own silkscreen and seller page before wiring VSS.",
+        "Many modules print '12V' on the motor-supply terminal; that is a label, not a voltage the build needs."
+      ]
+    },
+    "hc-sr04": {
+      "name": "HC-SR04 ultrasonic distance sensor",
+      "what": "Measures distance from 2 cm to 4 m with 40 kHz sound; four pins, 5 V module.",
+      "power": {
+        "supply": "5 V DC",
+        "typical": "15 mA",
+        "signal": "Trig: at least a 10 us high pulse; Echo: high for the echo time (us / 58 = cm); wait 60 ms or more between readings"
+      },
+      "pins": [
+        {
+          "name": "VCC",
+          "pin": 1,
+          "does": "5 V supply"
+        },
+        {
+          "name": "TRIG",
+          "pin": 2,
+          "does": "trigger pulse in"
+        },
+        {
+          "name": "ECHO",
+          "pin": 3,
+          "does": "echo pulse out, at the 5 V supply's logic level"
+        },
+        {
+          "name": "GND",
+          "pin": 4,
+          "does": "0 V ground"
+        }
+      ],
+      "rules": [
+        "On a Raspberry Pi, ECHO goes through a voltage divider (330 ohm from ECHO, 470 ohm to GND, the GPIO at the middle).",
+        "Connect GND first when wiring it to a live circuit (datasheet)."
+      ],
+      "mistakes": [
+        {
+          "mistake": "ECHO wired straight to a Pi GPIO pin",
+          "spot": "a jumper from ECHO to the Pi header with no resistors in between"
+        },
+        {
+          "mistake": "Sensor mounted backwards or VCC and GND swapped",
+          "spot": "read the printed pin labels left to right: VCC, Trig, Echo, GND"
+        },
+        {
+          "mistake": "Readings taken too fast",
+          "spot": "not visible: check the code waits 60 ms between readings"
+        }
+      ],
+      "never": [
+        "Never connect ECHO directly to a Raspberry Pi pin: it is 5 V."
+      ],
+      "sources": [
+        "https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf",
+        "https://gpiozero.readthedocs.io/en/stable/api_input.html"
+      ],
+      "notes": [
+        "Pin order is the order printed on the datasheet drawing (Vcc, Trig, Echo, GND). The 3.3 V-tolerant HC-SR04P variant needs no divider per gpiozero's docs.",
+        "The datasheet's 'Working Frequency 40Hz' line conflicts with its own '40 kHz' burst description; 40 kHz is the ultrasound frequency."
+      ]
+    },
+    "breadboard": {
+      "name": "Solderless breadboard",
+      "what": "Plug-in board for joining wires without solder; holes on a 0.1 in (2.54 mm) grid.",
+      "pins": [
+        {
+          "name": "row",
+          "does": "five holes in a row on one side of the centre gap are joined; the two sides are not"
+        },
+        {
+          "name": "plus-rail",
+          "does": "long strip along the edge, usually red '+'; joins along its length"
+        },
+        {
+          "name": "minus-rail",
+          "does": "long strip along the edge, usually blue or black '-'"
+        }
+      ],
+      "rules": [
+        "Rails on opposite sides are not connected; jumper them if both are needed.",
+        "Some long boards split each rail halfway along: keep a circuit's power on one half, or bridge the halves."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Two wires that must connect are in different rows",
+          "spot": "the two wire ends are not in the same 5-hole row"
+        },
+        {
+          "mistake": "Wires on opposite sides of the centre gap",
+          "spot": "a wire end across the gap from the part it should meet"
+        },
+        {
+          "mistake": "Supply in the top half of a split rail, part in the bottom half",
+          "spot": "the rail stripe has a break, with the supply lead and the part's lead on opposite sides of it"
+        }
+      ],
+      "never": [
+        "Never put a supply's plus and minus in the same row or rail: that is a short."
+      ],
+      "sources": [
+        "https://learn.sparkfun.com/tutorials/how-to-use-a-breadboard/all"
+      ]
+    },
+    "battery-pack": {
+      "name": "Battery pack",
+      "what": "Portable supply for motors and servos, kept separate from the controller's supply.",
+      "variants": {
+        "4xAA": {
+          "nominal_v": 6.0,
+          "per_cell_v": 1.5,
+          "internal_resistance_ohm": "0.6 to 1.2 for 4 fresh alkaline cells (150 to 300 mohm each)",
+          "note": "At 2.5 A that resistance drops 1.5 to 3.0 V, leaving 3.0 to 4.5 V: below the MG996R's 4.8 V minimum at stall. Fine for light loads."
+        },
+        "2S-LiPo": {
+          "nominal_v": 7.4,
+          "full_v": 8.4,
+          "empty_v": 6.0,
+          "note": "Two cells in series (3.7 V nominal, 4.2 V full, 3.0 V cutoff each). Too high for servos or TT motors directly: needs a regulator or a driver with drop."
+        }
+      },
+      "pins": [
+        {
+          "name": "plus",
+          "does": "red lead, positive"
+        },
+        {
+          "name": "minus",
+          "does": "black lead, negative"
+        }
+      ],
+      "rules": [
+        "Keep it unplugged for the whole build; connect it last.",
+        "Its minus joins the controller's GND when it powers anything the controller signals."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Plus and minus swapped at a terminal",
+          "spot": "red lead in a GND or minus terminal"
+        },
+        {
+          "mistake": "2S LiPo wired straight to a servo or motor rated 6 V",
+          "spot": "LiPo leads going to the servo rails with no regulator or driver between"
+        },
+        {
+          "mistake": "Pack plugged in while wiring",
+          "spot": "the camera cannot see whether it is connected inside: ask"
+        }
+      ],
+      "never": [
+        "Never short the leads.",
+        "Never charge a LiPo with a NiMH or lead-acid charger, or leave it charging unattended; never puncture, bend or crush it."
+      ],
+      "sources": [
+        "https://www.farnell.com/datasheets/1968873.pdf",
+        "https://www.adafruit.com/product/258"
+      ],
+      "notes": [
+        "4xAA numbers are for Energizer E91 alkaline (1.5 V nominal, 150 to 300 mohm fresh). NiMH AA cells have a lower nominal voltage; no NiMH datasheet was checked, so none is listed.",
+        "2S numbers are twice Adafruit's single-cell LiPo figures; check the pack's own label and discharge rating."
+      ]
+    },
+    "jumper-mm": {
+      "name": "Male-to-male jumper wire",
+      "what": "Wire with a 0.1 in (2.54 mm) male pin on both ends: breadboard to breadboard, or into a female socket such as a servo plug.",
+      "pins": [
+        {
+          "name": "male-end",
+          "does": "plugs into breadboard holes and female sockets"
+        }
+      ],
+      "specs": {
+        "gauge": "28 AWG",
+        "length_mm": 150
+      },
+      "rules": [
+        "Use for breadboard rows, rails and the servo's female plug."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Male end pushed onto a male header pin",
+          "spot": "a jumper lying beside the header instead of seated on a pin"
+        },
+        {
+          "mistake": "Not pushed fully into the breadboard",
+          "spot": "metal visible above the board surface"
+        },
+        {
+          "mistake": "Colour used as a promise of function",
+          "spot": "trace the wire end to end; colour means nothing electrically"
+        }
+      ],
+      "never": [
+        "Never trust a wire's colour over where it actually goes."
+      ],
+      "sources": [
+        "https://www.adafruit.com/product/758"
+      ]
+    },
+    "jumper-mf": {
+      "name": "Male-to-female jumper wire",
+      "what": "Wire with a female socket on one end and a male pin on the other: from a Pi or Arduino header pin to a breadboard or servo plug.",
+      "pins": [
+        {
+          "name": "female-end",
+          "does": "slides onto a 0.1 in header pin such as the Pi's GPIO header"
+        },
+        {
+          "name": "male-end",
+          "does": "plugs into a breadboard or female socket"
+        }
+      ],
+      "specs": {
+        "gauge": "28 AWG",
+        "length_mm": 150
+      },
+      "rules": [
+        "Seat the female end fully on one pin; it should not wobble or straddle two pins."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Female end straddling two pins",
+          "spot": "the black housing sits between two pins or covers two"
+        },
+        {
+          "mistake": "On the right pin number but the wrong row",
+          "spot": "odd pins are on the inner row of the Pi header, even on the edge row"
+        },
+        {
+          "mistake": "Half-seated",
+          "spot": "metal of the pin visible below the housing"
+        }
+      ],
+      "never": [
+        "Never plug or move a jumper on a powered Pi header."
+      ],
+      "sources": [
+        "https://www.adafruit.com/product/826"
+      ]
+    },
+    "servo-supply": {
+      "name": "Separate servo supply",
+      "what": "A regulated 5 to 6 V DC supply only for the servo, rated for its stall current (2.5 A for an MG996R).",
+      "power": {
+        "supply": "5 to 6 V regulated",
+        "stall": "rating must cover the servo's stall current: 2.5 A for an MG996R"
+      },
+      "pins": [
+        {
+          "name": "plus",
+          "does": "positive lead"
+        },
+        {
+          "name": "minus",
+          "does": "negative lead, joined to the controller's GND"
+        }
+      ],
+      "rules": [
+        "Read the label: voltage 5 to 6 V and current 2.5 A or more for one MG996R.",
+        "Keep it off and unplugged until every wire is in place."
+      ],
+      "mistakes": [
+        {
+          "mistake": "Using the Pi's own 5 V pin instead",
+          "spot": "red servo lead traced to Pi pin 2 or 4"
+        },
+        {
+          "mistake": "A supply that is too weak (phone charger, 4xAA alkaline at stall)",
+          "spot": "not visible: ask the maker to read the rating"
+        },
+        {
+          "mistake": "Minus not joined to the Pi",
+          "spot": "no jumper between the supply's minus rail and a Pi GND pin"
+        }
+      ],
+      "never": [
+        "Never use a supply above 6.6 V for an MG996R."
+      ],
+      "sources": [
+        "https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf",
+        "https://www.towerpro.com.tw/product/mg996r/",
+        "https://docs.arduino.cc/learn/electronics/servo-motors/"
+      ],
+      "notes": [
+        "Not a single product: this is the requirement the servo sets. Arduino's guide shows the same idea (an AC adapter's leads into a breadboard)."
+      ]
+    }
+  },
+  "recipes": {
+    "pi4-mg996r-sweep": {
+      "title": "Raspberry Pi 4 sweeps an MG996R servo",
+      "match": [
+        "raspberry-pi-4",
+        "mg996r"
+      ],
+      "parts": [
+        {
+          "id": "raspberry-pi-4",
+          "qty": 1
+        },
+        {
+          "id": "mg996r",
+          "qty": 1
+        },
+        {
+          "id": "servo-supply",
+          "qty": 1,
+          "note": "5 to 6 V, 2.5 A or more, leads that fit a breadboard rail"
+        },
+        {
+          "id": "breadboard",
+          "qty": 1
+        },
+        {
+          "id": "jumper-mm",
+          "qty": 2
+        },
+        {
+          "id": "jumper-mf",
+          "qty": 2
+        },
+        {
+          "id": "pi-power",
+          "qty": 1,
+          "note": "the Pi's own USB-C supply, 5 V rated 3 A or more"
+        },
+        {
+          "id": "pi-setup",
+          "qty": 1,
+          "note": "Raspberry Pi OS on the SD card and a way to type on the Pi (keyboard and screen, or SSH)"
+        }
+      ],
+      "wiring": [
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "plus"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "plus-rail"
+          },
+          "via": "lead or jumper-mm",
+          "why": "servo power comes from its own supply"
+        },
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "minus"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          },
+          "via": "lead or jumper-mm"
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "power"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "plus-rail"
+          },
+          "via": "jumper-mm",
+          "wire": "red"
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "ground"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          },
+          "via": "jumper-mm",
+          "wire": "brown"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "GND",
+            "physical": 9
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          },
+          "via": "jumper-mf",
+          "why": "shared ground: the signal is measured against it"
+        },
+        {
+          "from": {
+            "part": "mg996r",
+            "pin": "signal"
+          },
+          "to": {
+            "part": "raspberry-pi-4",
+            "pin": "GPIO17",
+            "physical": 11
+          },
+          "via": "jumper-mf",
+          "wire": "orange"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-4",
+            "pin": "USB-C"
+          },
+          "to": {
+            "external": "Pi USB-C supply, 5 V 3 A"
+          },
+          "why": "the Pi has its own supply; nothing on the header powers it"
+        }
+      ],
+      "summary": "Orange signal to GPIO17 (physical pin 11); red to the plus rail and brown to the minus rail of a separate 5 to 6 V supply rated 2.5 A or more; Pi GND (physical pin 9) to that minus rail; the Pi runs from its own USB-C 5 V 3 A supply. Nothing goes on the Pi's 5 V pins (2 and 4).",
+      "why_separate_supply": "The MG996R can draw 2.5 A at stall (datasheet). The Pi 4's docs allow only 1.2 A for all USB peripherals on a 3 A supply, and its 5 V pins are the Pi's own input rail, so a servo stall on those pins can pull the Pi's supply down.",
+      "power_on": [
+        "Everything unplugged while wiring; the maker confirms.",
+        "Plug the Pi's USB-C supply into the Pi and let it boot.",
+        "Hands clear of the horn, then switch on the servo supply.",
+        "Run the test script."
+      ],
+      "power_off": [
+        "Stop the script (Ctrl+C) if it is still running.",
+        "Switch off and unplug the servo supply.",
+        "Shut the Pi down, then unplug its USB-C supply."
+      ],
+      "steps": [
+        {
+          "id": "unplug",
+          "say": "Before we wire anything, unplug the Pi and keep the servo supply off and unplugged. Tell me when both are.",
+          "check": "Pi's USB-C cable not in the Pi; servo supply leads not connected (maker must confirm: the camera can't prove it)",
+          "ask": "Why do you think we wire with everything off?",
+          "why": "A wire slipping onto the wrong pin while powered can put 5 volts on a GPIO pin, and that can kill the Pi."
+        },
+        {
+          "id": "orient",
+          "say": "Turn the Pi face up so its pin header runs along the edge farthest from you.",
+          "check": "Pi face up, 40-pin header along the long edge farthest from the maker",
+          "ask": "Which end of the header do you think pin 1 is at?",
+          "why": "With the header along the far edge, pin 1 is its left end on the row nearer you. Odd pins are on that row, even pins on the edge row."
+        },
+        {
+          "id": "servo-wires",
+          "say": "Look at the servo's three wires.",
+          "check": "servo lead visible with brown, red and orange wires",
+          "ask": "Which wire do you think carries the signal?",
+          "why": "Orange is the signal, red is plus and brown is ground on the MG996R."
+        },
+        {
+          "id": "supply-rails",
+          "say": "With the servo supply still off, put its plus lead in the breadboard's red rail and its minus in the blue rail, same side.",
+          "check": "two supply leads in the red and blue rail on the same side and same half of the breadboard",
+          "ask": "Why do you think the servo gets its own supply instead of the Pi's 5 volt pin?",
+          "why": "It can pull 2.5 amps when it stalls. The Pi 4 allows about 1.2 amps for everything on USB, so a stall could reset the Pi."
+        },
+        {
+          "id": "servo-power",
+          "say": "Use two male jumpers: servo red to the red rail, servo brown to the blue rail.",
+          "check": "jumpers from the servo plug's red and brown sockets into the red and blue rails, same half as the supply leads",
+          "ask": "Which rail should the brown wire go to?",
+          "why": "Brown is ground, so it meets the supply's minus on the blue rail."
+        },
+        {
+          "id": "shared-ground",
+          "say": "Put the female end of a jumper on Pi pin 9, a ground pin, and its male end in the blue rail.",
+          "check": "female jumper on the inner header row, fifth pin from the pin-1 end; its other end in the blue rail",
+          "ask": "The Pi and the servo supply are separate. How will the servo know what high means on the signal wire?",
+          "why": "A signal is a voltage measured from ground, so both sides need the same ground. Joining the grounds gives them one zero."
+        },
+        {
+          "id": "signal",
+          "say": "Push a male end into the servo plug's orange socket and put the female end on pin 11, right beside pin 9.",
+          "check": "female jumper on the inner row, sixth pin from the pin-1 end, beside the ground jumper; its other end in the orange socket",
+          "ask": "Pin 11 is GPIO 17. Which number will your code use?",
+          "why": "Code uses the GPIO number, 17. Pin 11 is only where it sits on the header."
+        },
+        {
+          "id": "trace",
+          "say": "Trace each wire with a finger and tell me where it goes.",
+          "check": "exactly two jumpers on the Pi header, on pins 9 and 11; nothing on pins 2 or 4; no loose wire ends",
+          "ask": "Is anything on pin 2 or pin 4, the 5 volt pins?",
+          "why": "Nothing in this build uses the Pi's 5 volt pins; the servo has its own supply."
+        },
+        {
+          "id": "pi-power",
+          "say": "Plug the Pi's own USB-C supply into the Pi and let it boot.",
+          "check": "USB-C cable in the Pi's power port",
+          "ask": "What does the label on the Pi's supply say?",
+          "why": "The Pi 4 needs 5 volts rated at least 3 amps."
+        },
+        {
+          "id": "servo-power-on",
+          "say": "Hands clear of the servo horn, then switch on the servo supply.",
+          "check": "maker's hands away from the servo; supply switched on (maker confirms)",
+          "ask": "Why do you think the servo goes on last?",
+          "why": "So it can't jump while your hands are on the wires."
+        },
+        {
+          "id": "code",
+          "say": "Type the six-line test on the Pi and run it. Watch the horn.",
+          "check": "horn moves to one side, the middle, the other side, then back to the middle",
+          "ask": "What angle should a 1.5 millisecond pulse give?",
+          "why": "1.5 milliseconds is the middle of the 1 to 2 millisecond range, so angle zero."
+        },
+        {
+          "id": "power-down",
+          "say": "Switch off the servo supply first, then shut down the Pi.",
+          "check": "servo supply off and Pi shut down (maker confirms)",
+          "ask": "Which should go off first, and why?",
+          "why": "Servo first, so it can't move while you unplug things."
+        }
+      ],
+      "code": {
+        "lang": "python",
+        "file": "sweep.py",
+        "lines": [
+          "from gpiozero import AngularServo",
+          "from time import sleep",
+          "servo = AngularServo(17, min_angle=-60, max_angle=60, min_pulse_width=1/1000, max_pulse_width=2/1000)",
+          "for angle in (-60, 0, 60, 0):",
+          "    servo.angle = angle",
+          "    sleep(1)"
+        ],
+        "run": "python3 sweep.py",
+        "why": "1 ms and 2 ms are gpiozero's default pulse widths and sit inside the MG996R's 20 ms frame; -60 to 60 labels the datasheet's 'approximately 120 degrees'. Calibrate the end angles on the real servo; don't widen the pulses until it strains.",
+        "sources": [
+          "https://gpiozero.readthedocs.io/en/stable/api_output.html",
+          "https://www.electronicoscaldas.com/datasheet/MG996R_Tower-Pro.pdf"
+        ]
+      },
+      "unverified": [
+        "That the MG996R reads a 3.3 V signal high: not stated by the datasheet or TowerPro; gpiozero's docs wire servos straight to GPIO.",
+        "The angle each pulse width gives on this MG996R: neither source states it; calibrate."
+      ]
+    },
+    "pi5-l298n-rover": {
+      "title": "Raspberry Pi 5 drives two TT motors through an L298 module",
+      "match": [
+        "raspberry-pi-5",
+        "l298n",
+        "tt-motor"
+      ],
+      "parts": [
+        {
+          "id": "raspberry-pi-5",
+          "qty": 1
+        },
+        {
+          "id": "l298n",
+          "qty": 1
+        },
+        {
+          "id": "tt-motor",
+          "qty": 2
+        },
+        {
+          "id": "battery-pack",
+          "qty": 1,
+          "note": "2S LiPo (7.4 V): 4xAA can't keep the L298's motor supply 2.5 V above 3.3 V logic under load"
+        },
+        {
+          "id": "jumper-mf",
+          "qty": 5
+        },
+        {
+          "id": "pi-power",
+          "qty": 1,
+          "note": "the Pi 5's own 5 V 5 A USB-C supply"
+        }
+      ],
+      "wiring": [
+        {
+          "from": {
+            "part": "tt-motor",
+            "pin": "lead-1"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "OUT1"
+          },
+          "note": "left motor"
+        },
+        {
+          "from": {
+            "part": "tt-motor",
+            "pin": "lead-2"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "OUT2"
+          },
+          "note": "left motor"
+        },
+        {
+          "from": {
+            "part": "tt-motor",
+            "pin": "lead-1"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "OUT3"
+          },
+          "note": "right motor"
+        },
+        {
+          "from": {
+            "part": "tt-motor",
+            "pin": "lead-2"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "OUT4"
+          },
+          "note": "right motor"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "GPIO17",
+            "physical": 11
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "IN1"
+          },
+          "via": "jumper-mf"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "GPIO27",
+            "physical": 13
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "IN2"
+          },
+          "via": "jumper-mf"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "GPIO22",
+            "physical": 15
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "IN3"
+          },
+          "via": "jumper-mf"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "GPIO23",
+            "physical": 16
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "IN4"
+          },
+          "via": "jumper-mf"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "GND",
+            "physical": 14
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "GND"
+          },
+          "via": "jumper-mf",
+          "why": "shared ground"
+        },
+        {
+          "from": {
+            "part": "battery-pack",
+            "pin": "minus"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "GND"
+          }
+        },
+        {
+          "from": {
+            "part": "battery-pack",
+            "pin": "plus"
+          },
+          "to": {
+            "part": "l298n",
+            "pin": "VS"
+          },
+          "note": "connected last, after every other wire"
+        },
+        {
+          "from": {
+            "part": "raspberry-pi-5",
+            "pin": "USB-C"
+          },
+          "to": {
+            "external": "Pi 5 USB-C supply, 5 V 5 A"
+          }
+        }
+      ],
+      "summary": "IN1 to IN4 from GPIO17, 27, 22, 23 (physical 11, 13, 15, 16); driver GND to Pi GND (physical 14) and to the battery minus; battery plus to VS; motors on OUT1/OUT2 and OUT3/OUT4; ENA and ENB held high; the Pi runs from its own 5 V 5 A supply.",
+      "power_on": [
+        "Everything unplugged while wiring; the maker confirms.",
+        "Plug in the Pi's own supply and let it boot.",
+        "Wheels off the table, then connect the battery plus to VS last."
+      ],
+      "power_off": [
+        "Stop the script.",
+        "Disconnect the battery.",
+        "Shut down the Pi, then unplug it."
+      ],
+      "steps": [
+        {
+          "id": "unplug",
+          "say": "Unplug the Pi and keep the battery disconnected. Tell me when both are.",
+          "check": "battery leads not in the driver; Pi USB-C cable out (maker confirms)",
+          "ask": "Why wire with everything off?",
+          "why": "So a slipped wire can't short the battery or put battery voltage on a Pi pin."
+        },
+        {
+          "id": "motors",
+          "say": "Clamp the left motor's two wires in OUT1 and OUT2, and the right motor's in OUT3 and OUT4.",
+          "check": "two motor leads tight in each output terminal pair, no bare copper outside the terminals",
+          "ask": "If a wheel spins backwards later, what could you swap?",
+          "why": "Swapping that motor's two leads reverses it."
+        },
+        {
+          "id": "logic-supply",
+          "say": "Read the driver board's labels near the 5 volt terminal and any jumper beside it, and tell me what you see.",
+          "check": "close-up of the module's power terminals and jumpers readable",
+          "ask": "Where do you think the chip's 5 volt logic power comes from on your board?",
+          "why": "The L298's logic supply must stay between 4.5 and 7 volts; how your module provides it depends on the board, so we read it before wiring."
+        },
+        {
+          "id": "inputs",
+          "say": "Jumper IN1, IN2, IN3 and IN4 to Pi pins 11, 13, 15 and 16.",
+          "check": "four female jumpers on Pi inner-row pins 11, 13, 15 and edge-row pin 16, other ends on IN1 to IN4 in order",
+          "ask": "Pin 16 is on which row of the header?",
+          "why": "Even pins are on the board-edge row, so 16 sits across from 15."
+        },
+        {
+          "id": "ground",
+          "say": "Jumper the driver's GND terminal to Pi pin 14.",
+          "check": "female jumper on edge-row pin 14; other end clamped in the driver GND terminal",
+          "ask": "Why does the driver need the Pi's ground?",
+          "why": "The inputs read the Pi's 3.3 volt signals against ground, so both need the same ground."
+        },
+        {
+          "id": "enables",
+          "say": "Check ENA and ENB: each must be held high for its motor to turn.",
+          "check": "ENA and ENB visible: jumper caps on, or wired high",
+          "ask": "What happens to a motor if its enable pin is low?",
+          "why": "Low on enable turns that bridge off."
+        },
+        {
+          "id": "trace",
+          "say": "Trace every wire with a finger and tell me where each goes.",
+          "check": "five jumpers on the Pi header at pins 11, 13, 14, 15, 16; nothing on pins 2 or 4",
+          "ask": "Is anything touching the Pi's 5 volt pins?",
+          "why": "Nothing in this build uses them."
+        },
+        {
+          "id": "power",
+          "say": "Power the Pi, lift the wheels off the table, then connect the battery: minus to GND, plus to VS.",
+          "check": "battery minus in GND, plus in VS, wheels clear of the table (maker confirms)",
+          "ask": "Why lift the wheels first?",
+          "why": "So the rover can't drive off the bench on the first test."
+        },
+        {
+          "id": "code",
+          "say": "Type the short test on the Pi and run it.",
+          "check": "left wheel turns one way for a second, then the right wheel",
+          "ask": "Which wheel should move first?",
+          "why": "The script drives the left motor on GPIO 17 and 27 first."
+        }
+      ],
+      "code": {
+        "lang": "python",
+        "file": "drive.py",
+        "lines": [
+          "from gpiozero import Motor",
+          "from time import sleep",
+          "left, right = Motor(17, 27), Motor(22, 23)",
+          "left.forward(0.6); sleep(1); left.stop()",
+          "right.forward(0.6); sleep(1); right.stop()"
+        ],
+        "run": "python3 drive.py",
+        "sources": [
+          "https://gpiozero.readthedocs.io/en/stable/api_output.html"
+        ]
+      },
+      "numbers": "L298: VS at least VIH + 2.5 V = 5.8 V for 3.3 V inputs. 4xAA alkaline is 6.0 V nominal but sags 0.6 to 1.2 V per amp, so it fails that under load. 2S LiPo is 7.4 V nominal, 8.4 V full; minus the L298's 1.8 to 3.2 V drop at 1 A the motors see about 4.2 to 6.6 V at full charge.",
+      "unverified": [
+        "How the module supplies the L298's 4.5 to 7 V logic (on-board regulator, jumper): seller-specific, read the board.",
+        "Motor voltage at light load: the L298 drop below 1 A is not tabulated, so a full 2S pack may put slightly over the TT motor's 6 V rating on it.",
+        "Whether the module already has the flyback diodes ST requires."
+      ]
+    },
+    "uno-sg90-sweep": {
+      "title": "Arduino UNO sweeps an SG90 micro servo",
+      "match": [
+        "arduino-uno",
+        "sg90"
+      ],
+      "parts": [
+        {
+          "id": "arduino-uno",
+          "qty": 1
+        },
+        {
+          "id": "sg90",
+          "qty": 1
+        },
+        {
+          "id": "servo-supply",
+          "qty": 1,
+          "note": "5 V; Arduino's guide uses a 5 V 1 A adapter for a 9 g servo"
+        },
+        {
+          "id": "breadboard",
+          "qty": 1
+        },
+        {
+          "id": "jumper-mm",
+          "qty": 4
+        },
+        {
+          "id": "usb-cable",
+          "qty": 1,
+          "note": "USB-B cable from the computer, which also powers the UNO"
+        }
+      ],
+      "wiring": [
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "plus"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "plus-rail"
+          }
+        },
+        {
+          "from": {
+            "part": "servo-supply",
+            "pin": "minus"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          }
+        },
+        {
+          "from": {
+            "part": "sg90",
+            "pin": "power"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "plus-rail"
+          },
+          "via": "jumper-mm",
+          "wire": "red"
+        },
+        {
+          "from": {
+            "part": "sg90",
+            "pin": "ground"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          },
+          "via": "jumper-mm",
+          "wire": "brown"
+        },
+        {
+          "from": {
+            "part": "arduino-uno",
+            "pin": "GND"
+          },
+          "to": {
+            "part": "breadboard",
+            "pin": "minus-rail"
+          },
+          "via": "jumper-mm",
+          "why": "shared ground"
+        },
+        {
+          "from": {
+            "part": "sg90",
+            "pin": "signal"
+          },
+          "to": {
+            "part": "arduino-uno",
+            "pin": "D9"
+          },
+          "via": "jumper-mm",
+          "wire": "orange"
+        }
+      ],
+      "summary": "Orange signal to D9; red and brown to a separate 5 V supply's rails; UNO GND to the minus rail; the UNO runs from USB.",
+      "power_on": [
+        "Wire with the USB cable and the servo supply unplugged.",
+        "Plug in the UNO's USB cable and upload the sketch.",
+        "Hands clear, then switch on the servo supply."
+      ],
+      "power_off": [
+        "Switch off the servo supply.",
+        "Unplug the UNO's USB cable."
+      ],
+      "steps": [
+        {
+          "id": "unplug",
+          "say": "Unplug the Arduino's USB cable and keep the servo supply off. Tell me when both are.",
+          "check": "USB cable out of the UNO; supply leads unplugged (maker confirms)",
+          "ask": "Why wire with everything off?",
+          "why": "A slipped wire can short a supply or a pin."
+        },
+        {
+          "id": "servo-wires",
+          "say": "Look at the servo's three wires.",
+          "check": "SG90 lead with brown, red and orange wires visible",
+          "ask": "Which one do you think is the signal?",
+          "why": "Orange is signal, red is plus, brown is ground."
+        },
+        {
+          "id": "rails",
+          "say": "Supply off: plus lead to the red rail, minus to the blue rail.",
+          "check": "supply leads in the red and blue rails, same side",
+          "ask": "Why not power the servo from the Arduino's 5 volt pin?",
+          "why": "Arduino's own guide says servo current isn't safe to draw from the board; a 9 gram servo can reach 800 milliamps."
+        },
+        {
+          "id": "servo-power",
+          "say": "Servo red to the red rail and brown to the blue rail.",
+          "check": "red and brown jumpers in the matching rails",
+          "ask": "Where should brown go?",
+          "why": "Brown is ground, the minus rail."
+        },
+        {
+          "id": "ground",
+          "say": "Jumper an Arduino GND socket to the blue rail.",
+          "check": "jumper from a GND socket on the UNO power header to the blue rail",
+          "ask": "Why join the grounds?",
+          "why": "The servo reads the signal against ground, so both need the same one."
+        },
+        {
+          "id": "signal",
+          "say": "Servo orange to digital pin 9.",
+          "check": "orange jumper in the socket printed 9 on the digital header",
+          "ask": "Which number goes in attach for this pin?",
+          "why": "Nine: the code names the pin by its printed number."
+        },
+        {
+          "id": "upload",
+          "say": "Plug in the USB cable and upload the sweep sketch.",
+          "check": "USB cable in the UNO",
+          "ask": "What pulse should the middle be?",
+          "why": "1.5 milliseconds, halfway between 1 and 2."
+        },
+        {
+          "id": "servo-on",
+          "say": "Hands clear, then switch on the servo supply and watch it sweep.",
+          "check": "horn moving side to side",
+          "ask": "Does it reach both ends without buzzing?",
+          "why": "Buzzing at an end means the pulse is past its stop; narrow the range."
+        }
+      ],
+      "code": {
+        "lang": "arduino",
+        "file": "sweep.ino",
+        "lines": [
+          "#include <Servo.h>",
+          "Servo s;",
+          "void setup() { s.attach(9, 1000, 2000); }",
+          "void loop() { s.write(0); delay(1000); s.write(90); delay(1000); s.write(180); delay(1000); }"
+        ],
+        "why": "attach(pin, min, max) sets the pulse range in microseconds; the SG90 datasheet gives about 1 ms for -90 and 2 ms for +90. The library default is 544 to 2400 us, wider than this datasheet.",
+        "sources": [
+          "https://github.com/arduino-libraries/Servo/blob/master/src/Servo.h",
+          "https://tams.informatik.uni-hamburg.de/lehre/2023ss/vorlesung/es/doc/sg90.pdf"
+        ]
+      },
+      "unverified": [
+        "SG90 current draw: not in the datasheet copy; the 800 mA figure is Arduino's for a similar 9 g servo."
+      ]
+    }
+  }
+}
