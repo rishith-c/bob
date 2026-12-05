@@ -9,7 +9,8 @@ after(() => { global.fetch = saved.fetch; process.env = saved.env; });
 beforeEach(() => {
   voice._reset();
   process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_VOICE_ID: 'voice123' };
-  for (const k of ['ELEVENLABS_TTS_MODEL', 'ELEVENLABS_STT_MODEL', 'ELEVENLABS_LANGUAGE', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'BOB_TEAM_TOKEN']) delete process.env[k];
+  for (const k of ['ELEVENLABS_TTS_MODEL', 'ELEVENLABS_STT_MODEL', 'ELEVENLABS_LANGUAGE', 'SUPABASE_ANON_KEY', 'BOB_TEAM_TOKEN']) delete process.env[k];
+  process.env.SUPABASE_URL = ''; process.env.GITHUB_TOKEN = '';   // no shared path unless a test turns it on; never runs gh
 });
 const mp3 = Buffer.from('ID3fake-mp3-bytes');
 const ok = (body, type = 'audio/mpeg') => new Response(body, { status: 200, headers: { 'Content-Type': type } });
@@ -140,4 +141,16 @@ test('shared keys down: falls back to the direct key, then to captions only', as
   assert.deepEqual([r.audio, r.simulated], [null, true]);
   assert.match(r.error, /401/);
   assert.ok(!r.error.includes('team-token'));
+});
+
+test('shared keys via GitHub: with no team token, the laptop GitHub login is sent instead', async () => {
+  delete process.env.SUPABASE_URL; delete process.env.ELEVENLABS_API_KEY;
+  process.env.GITHUB_TOKEN = 'gho_test_only';
+  let req;
+  global.fetch = async (url, init) => { req = { url, init }; return new Response(mp3, { status: 200 }); };
+  const r = await voice.speak({ text: 'From GitHub' });
+  assert.equal(r.via, 'supabase');
+  assert.equal(req.url, 'https://dqqsnrliexruoyspxmnf.supabase.co/functions/v1/tts');
+  assert.equal(req.init.headers['x-bob-github'], 'gho_test_only');
+  assert.equal(req.init.headers['x-bob-token'], undefined);
 });

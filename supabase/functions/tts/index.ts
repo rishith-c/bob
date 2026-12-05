@@ -3,7 +3,7 @@
 import { cors, gate, json, modelProblem, unique } from '../_shared/team.ts';
 
 Deno.serve(async (req) => {
-  const stop = gate(req);
+  const stop = await gate(req);
   if (stop) return stop;
   let body: { text?: string; slow?: boolean; voice?: string; model?: string };
   try { body = await req.json(); } catch { return json({ error: 'send JSON' }, 400); }

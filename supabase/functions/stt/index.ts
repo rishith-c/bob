@@ -3,7 +3,7 @@
 import { gate, json, modelProblem, unique } from '../_shared/team.ts';
 
 Deno.serve(async (req) => {
-  const stop = gate(req);
+  const stop = await gate(req);
   if (stop) return stop;
   const mime = (req.headers.get('content-type') || 'audio/webm').split(';')[0];
   const bytes = new Uint8Array(await req.arrayBuffer());

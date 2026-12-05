@@ -4,10 +4,11 @@
 // Order: the team's Supabase Edge Functions (shared keys, kept in Supabase secrets) -> a direct ElevenLabs key in
 // .env -> simulated (captions and typed input), so the demo never breaks.
 //
-// .env, shared keys (the normal setup on every laptop; see supabase/README.md):
-//   SUPABASE_URL          https://<project>.supabase.co
-//   SUPABASE_ANON_KEY     the project's anon / publishable key (not secret on its own)
-//   BOB_TEAM_TOKEN        the team token the functions check
+// Shared keys need no setup: the functions let in anyone who can push to the team's GitHub repo, proven with the
+// laptop's GitHub login (`gh auth login`, which every teammate already has). Optional .env:
+//   SUPABASE_URL          defaults to the team project (a public URL, not a secret)
+//   BOB_TEAM_TOKEN        a team token instead of GitHub, for a laptop without gh
+//   GITHUB_TOKEN          a GitHub token instead of running `gh auth token`
 // .env, direct (fallback):
 //   ELEVENLABS_API_KEY    a key on this laptop
 //   ELEVENLABS_VOICE_ID   Bob's voice (a stock voice id from elevenlabs.io > Voices > Copy voice ID)
@@ -20,15 +21,38 @@ const TTS_MODELS = () => unique([process.env.ELEVENLABS_TTS_MODEL, 'eleven_v4_tu
 const STT_MODELS = () => unique([process.env.ELEVENLABS_STT_MODEL, 'scribe_v3', 'scribe_v2']);
 const unique = (xs) => [...new Set(xs.filter(Boolean))];
 const direct = () => !!process.env.ELEVENLABS_API_KEY;
-const shared = () => !!(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.BOB_TEAM_TOKEN);
+const TEAM_PROJECT = 'https://dqqsnrliexruoyspxmnf.supabase.co';
+const supabaseUrl = () => (process.env.SUPABASE_URL ?? TEAM_PROJECT).replace(/\/+$/, '');
+
+// The laptop's GitHub login, read once from the gh CLI. On a Mac app opened from Finder, PATH lacks Homebrew, so
+// the usual install locations are tried too. Never logged; only sent to our own function over HTTPS.
+let ghToken;
+function githubToken() {
+  if (process.env.GITHUB_TOKEN !== undefined) return process.env.GITHUB_TOKEN || null;
+  if (ghToken !== undefined) return ghToken;
+  const { execFileSync } = require('child_process');
+  ghToken = null;
+  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh', 'C:\\Program Files\\GitHub CLI\\gh.exe']) {
+    try {
+      const t = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      if (t) { ghToken = t; break; }
+    } catch { /* not installed here, or not logged in */ }
+  }
+  return ghToken;
+}
+const shared = () => !!(supabaseUrl() && (process.env.BOB_TEAM_TOKEN || githubToken()));
 const live = () => shared() || direct();
 
 // Calls one of the team's Edge Functions. Throws on any failure so the caller can fall back.
 async function edge(name, body, contentType) {
+  const headers = { 'Content-Type': contentType };
+  if (process.env.BOB_TEAM_TOKEN) headers['x-bob-token'] = process.env.BOB_TEAM_TOKEN;
+  else headers['x-bob-github'] = githubToken();
   const anon = process.env.SUPABASE_ANON_KEY;
-  const res = await fetch(`${process.env.SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/${name}`, {
+  if (anon) Object.assign(headers, { Authorization: `Bearer ${anon}`, apikey: anon });
+  const res = await fetch(`${supabaseUrl()}/functions/v1/${name}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${anon}`, apikey: anon, 'x-bob-token': process.env.BOB_TEAM_TOKEN, 'Content-Type': contentType },
+    headers,
     body,
     signal: AbortSignal.timeout(20000),
   });

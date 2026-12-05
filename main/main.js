@@ -10,7 +10,7 @@ try {
   if (e.code !== 'ENOENT') console.error('Could not read .env (save it as UTF-8):', e.message);
 }
 // VISION_API_KEY is the Google Gemini key used by main/vision.js.
-const status = { vision: !!process.env.VISION_API_KEY, voice: !!process.env.ELEVENLABS_API_KEY || !!(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.BOB_TEAM_TOKEN) };
+const status = { vision: !!process.env.VISION_API_KEY, voice: require('./voice').live() };
 console.log(`bob: vision ${status.vision ? 'live' : 'simulated'}, voice ${status.voice ? 'live' : 'simulated'}`);
 
 const vision = require('./vision');
