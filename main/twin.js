@@ -61,6 +61,7 @@ async function gradioQueue(fnIndex, data, session, headers, signal) {
     if (!line.startsWith('data:')) continue;
     let msg;
     try { msg = JSON.parse(line.slice(5)); } catch { continue; }
+    if (!msg || typeof msg !== 'object') continue;
     if (msg.msg === 'process_completed') {
       if (msg.success) return msg.output.data;
       throw new Error(`hf ${(msg.output && msg.output.error) || msg.title || 'error'}`);

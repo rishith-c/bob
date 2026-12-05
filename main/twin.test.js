@@ -154,7 +154,7 @@ test('HF ignores non-JSON stream heartbeats before the completion event', () => 
     if (url.endsWith('/queue/join')) return Response.json({});
     if (url.includes('/queue/data')) {
       const data = ++queueReads === 1 ? [{ path: '/tmp/frame.jpg' }] : [{ path: '/tmp/model.glb' }];
-      return new Response(`data: heartbeat\ndata: ${JSON.stringify({ msg: 'process_completed', success: true, output: { data } })}\n`);
+      return new Response(`data: heartbeat\ndata: null\ndata: ${JSON.stringify({ msg: 'process_completed', success: true, output: { data } })}\n`);
     }
     return new Response(VALID_GLB);
   };
