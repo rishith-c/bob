@@ -127,6 +127,8 @@ main/main.js      Electron main process: window, camera and mic permission, IPC.
 main/preload.js   THE shared contract: the only bridge from the page to main (window.bob)
 main/vision.js    vision lane: look({ image, step: { id, say, check } }) -> { seen, confident, ask?, simulated }
 main/brain.js     brain (Rishith): ask({ text?, image? }) -> { say, phase, action?, plan?, inventory?, simulated, ms } via local Claude Code
+web/bob/          the living mascot: createBob(el) -> { setState, lookAt, speakLevel, celebrate } (Rishith). The only mascot; don't animate Bob anywhere else
+build/            app icons: icon.icns (mac), icon.ico (win), icon.png
 main/twin.js      3D twin lane: build({ image }) -> { glb: base64 | null, source, simulated, ms }
 web/scene/        three.js digital-twin scene (ES modules, no build step), vendored three in web/vendor/
 main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
