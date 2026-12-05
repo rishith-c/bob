@@ -98,13 +98,23 @@ function reply(r) {
 // Start over: a new build, a new session id.
 function reset() { lastBrief = ''; session = crypto.randomUUID(); project = ''; stepsTotal = 0; current = { id: null, since: 0 }; attempts.clear(); passedFirst.clear(); }
 
+// The newest TAIL_BYTES of the log (thousands of checks): coach() reads it before every plan, and the file only grows.
+// The first line of a cut read is partial; JSON.parse drops it.
+const TAIL_BYTES = 2 * 1024 * 1024;
+function tail(f) {
+  const size = fs.statSync(f).size;
+  if (size <= TAIL_BYTES) return fs.readFileSync(f, 'utf8');
+  const fd = fs.openSync(f, 'r');
+  try { const buf = Buffer.alloc(TAIL_BYTES); fs.readSync(fd, buf, 0, TAIL_BYTES, size - TAIL_BYTES); return buf.toString('utf8'); } finally { fs.closeSync(fd); }
+}
+
 // The maker's record on this laptop, from the local log: which steps they tend to miss. Bob can use it to say less
 // where they never miss, and slow down where they do.
 function history({ past = false } = {}) {
   const out = {};
   if (!file) return out;
   let lines = [];
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return out; }
+  try { lines = tail(file).split('\n'); } catch { return out; }
   for (const line of lines) {
     let r; try { r = JSON.parse(line); } catch { continue; }
     if (r.kind !== 'check' || !r.step_id || (past && r.session === session)) continue;
@@ -249,4 +259,4 @@ function brief(steps) {
   return text;
 }
 
-module.exports = { init, check, reply, reset, history, flush, insights, coach, brief, _internal: { insertSql, createSql, insightsSql, COLUMNS, get queue() { return queue; }, get file() { return file; }, setOff: (v) => { off = v; }, setCrowd: (c) => { crowd = c; crowdFor = project; crowdAt = Date.now(); } } };
+module.exports = { init, check, reply, reset, history, flush, insights, coach, brief, _internal: { TAIL_BYTES, insertSql, createSql, insightsSql, COLUMNS, get queue() { return queue; }, get file() { return file; }, setOff: (v) => { off = v; }, setCrowd: (c) => { crowd = c; crowdFor = project; crowdAt = Date.now(); } } };
