@@ -72,7 +72,12 @@ JS = r"""
     if (mat.opacity < 0.99) faded[o.userData.seen.id] = Math.round(mat.opacity * 100) / 100;
     mats.push([mat, mat.opacity, mat.transparent]); mat.opacity = 1; mat.transparent = false; } });
   scene.background = null; renderer.setClearColor(0xffffff, 1);
+  // Measure flat black silhouettes: a brightly lit model on white would break up into pieces.
+  let sil = null; scene.traverse((o) => { if (!sil && o.isMesh && o.visible && o.material && !Array.isArray(o.material) && o.material.color) sil = o.material; });
+  if (sil) { sil = new sil.constructor(); sil.color.set(0x000000); if ('roughness' in sil) sil.roughness = 1; if ('metalness' in sil) sil.metalness = 0; if ('envMapIntensity' in sil) sil.envMapIntensity = 0; }
+  const over = scene.overrideMaterial; scene.overrideMaterial = sil;
   renderer.render(scene, cam);
+  scene.overrideMaterial = over;
   for (const [mat, op, tr] of mats) { mat.opacity = op; mat.transparent = tr; }
   const shot = document.createElement('canvas'); shot.width = 1280; shot.height = Math.round(1280 * H / W);
   const g = shot.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0, shot.width, shot.height);

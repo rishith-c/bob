@@ -42,6 +42,18 @@ function measure(bmp, part, { alone = false } = {}) {
     mask[gy * gw + gx] = d > 90 ? 1 : 0;
   }
 
+  // Fill pinholes first: a board printed with white pads or carrying shiny pins is full of bench-coloured specks,
+  // and the erosion below would eat that whole end of it. A cell joins when most of its neighbours are set, so a
+  // wire (two neighbours) never grows.
+  for (let pass = 0; pass < 2; pass++) {
+    const src = mask; mask = src.slice();
+    for (let gy = 1; gy < gh - 1; gy++) for (let gx = 1; gx < gw - 1; gx++) {
+      const k = gy * gw + gx;
+      if (src[k]) continue;
+      const nb = src[k - gw - 1] + src[k - gw] + src[k - gw + 1] + src[k - 1] + src[k + 1] + src[k + gw - 1] + src[k + gw] + src[k + gw + 1];
+      if (nb >= 5) mask[k] = 1;
+    }
+  }
   // Erode so thin things (wires, the soft edge of a shadow) drop out and only the body is left. Holes inside the body
   // (shiny ports, heat sinks) don't matter: the fit below uses the blob's outline. A square erosion is done as a row
   // pass then a column pass (same result, a fifth of the work); cells within r of the window edge always drop.
