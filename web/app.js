@@ -267,7 +267,7 @@ function startSampleBuild() {
   stopSpeaking();
   sampleBuild = true;
   steps = demoSteps;
-  i = 0;
+  i = 0; rightInARow = 0;
   plan = { title: 'Sample robot chassis', parts: [...new Set(DEMO_SEEN.map(p => p.id))], steps };
   expandedBench = true;
   setPhase('layout');
@@ -1062,7 +1062,7 @@ async function apply(r, fromImage = false) {
   if (action === 'camera_on' && !stream && !cameraBusy) toggleCamera();
   if (action === 'pause' && !paused) $('pause').click();
   if (action === 'show_step' || action === 'next_step') {
-    if (phase !== 'build') { setPhase('build'); i = 0; window.bobTwin?.flyIn(); }
+    if (phase !== 'build') { setPhase('build'); i = 0; rightInARow = 0; window.bobTwin?.flyIn(); }
     else if (action === 'next_step') i = Math.min(steps.length - 1, i + 1);
     return showStep(r.say);
   }
@@ -1077,10 +1077,10 @@ function showStep(line) {
   render();
   $('seen').textContent = '';
   window.bobTwin?.playStep(steps[i]);
-  const text = line || steps[i].say;                 // the brain's hint, which gets shorter as the maker improves
+  const text = line || hintFor(steps[i]);           // the brain's hint, or the plan's, shorter as the maker improves
   if ($('step').textContent !== text) { $('step').textContent = text; fit($('step')); swapIn($('step')); }
   cls($('bob'), 'unsure', false);
-  voice(line || steps[i].say);
+  voice(text);
 }
 async function nextStep({ skip = false } = {}) {
   if (paused || thinking || lookBusy || checkingNext || phase !== 'build' || !steps[i]) return;
@@ -1110,14 +1110,19 @@ async function nextStep({ skip = false } = {}) {
     }
   }
   stepOverride = null;
+  if (skip || override) rightInARow = 0;             // the maker went past a check Bob couldn't confirm
   return advanceStep(skip || override);
 }
+// Demo lane (mario): with no brain to shorten hints, the plan does it. After three steps in a row confirmed with
+// Next, Bob says a step's short form when it has one (demo/steps.json "short"); safety steps have none.
+let rightInARow = 0;
+function hintFor(step) { return (rightInARow >= 3 && step.short) || step.say; }
 function advanceStep(local = false) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
   window.bobMascot?.react?.('nod');                    // Bob acknowledges the step you just finished
   if (!sampleBuild && !local && window.bob.ask) return talk('done, next step', true);   // Bob's brain says the next step
-  if (i < steps.length - 1) { i++; return showStep(); }
+  if (i < steps.length - 1) { i++; rightInARow++; return showStep(); }
   setPhase('done');
   say(`That's the whole ${lower(plan?.title || 'build')}. Check every screw yourself before you connect the battery.`);
 }
