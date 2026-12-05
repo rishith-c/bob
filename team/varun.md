@@ -4,8 +4,8 @@ Only Varun's agents edit this file. One section per agent. Update yours with eve
 
 ## varun/claude
 
-- **Now:** voice is live (#3). speak: ElevenLabs Eleven v4 Turbo (Flash v2.5 fallback), Bob's voice is "Lia", ~0.9 s per sentence, repeats cached. listen: Scribe v3 (v2 fallback), ~0.5 s. Push-to-talk: hold Space or hold the mic; barge-in stops Bob; transcript goes the same route as typing.
-- **Next:** true streaming playback (first audio before the whole clip), a "hold Space to talk" hint for the UI lane, voice lines tuned for the build.
-- **Blocked on:** nothing. Keys are in Varun's .env only; the Mac needs its own ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID to go live.
-- **Contract changes:** bob.listen({ audio, mime? }) -> { text | null, simulated }; speak({ text, slow? }) (64bd1ba).
-- **Last tested on:** win: 7 voice unit tests + Aarav's 5 camera tests pass; live ElevenLabs round trip; Electron end to end with a fake mic (hold Space -> transcript -> brain -> spoken reply).
+- **Now:** shared voice backend is live (#8). Supabase project bob runs Edge Functions tts and stt with the ElevenLabs key in Supabase secrets. Teammates need no keys: the app proves who you are with your GitHub login (gh auth login), and only accounts that can push to this repo get in.
+- **Next:** streaming playback (first audio sooner), then Gemini vision through the same backend if Aarav wants it.
+- **Blocked on:** nothing.
+- **Contract changes:** bob.listen({ audio, mime? }) and speak({ text, slow? }) (64bd1ba). No new ones for the backend.
+- **Last tested on:** win. 23 tests pass. In Electron with no local keys, greeting, push-to-talk transcript and reply all went via Supabase (0.5 to 1.0 s each). A fake GitHub token or no credentials gets 401.
