@@ -1039,6 +1039,8 @@ const seatNote = () => `(Bob's eyes: the maker sits at the ${seat} edge of the c
 
 async function talk(text, next = false) {
   if (!next && wantsCalibration(text)) return calibrateSeat(text);
+  // "show me the whole table", "zoom out", "go back": the twin's camera returns at once; Bob still answers.
+  if (/\b(zoom|pull|go) (back )?out\b|\b(whole|entire|full) (table|bench|desk|thing)\b|\bshow (me )?everything\b|\bback to (the )?(table|bench|desk|start|normal)\b/i.test(text)) window.bobTwin?.resetView?.();
   if (paused || thinking) return;
   thinking = true;
   talkingNext = next;
