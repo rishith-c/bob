@@ -8,7 +8,7 @@ if (process.platform !== 'darwin') throw Error('The Mac archive must be created 
 const app = path.resolve('dist/mac-universal/Bob.app');
 const zip = path.resolve('dist/Bob-mac-universal.zip');
 const executable = path.join(app, 'Contents/MacOS/Bob');
-execFileSync('lipo', ['-verify_arch', 'x86_64', 'arm64', executable], { stdio: 'inherit' });
+execFileSync('lipo', [executable, '-verify_arch', 'x86_64', 'arm64'], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(__dirname, 'release-check.cjs'), path.join(app, 'Contents/Resources/app.asar')], { stdio: 'inherit' });
 execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, zip], { stdio: 'inherit' });
 const hash = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');
