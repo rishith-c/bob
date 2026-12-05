@@ -71,6 +71,26 @@ test('provider error falls back to simulated with error', () => withEnv({ NVIDIA
   assert.match(r.error, /nvidia 422/);
 }));
 
+test('HF rejects a model URL on another origin without sending the token there', () => withEnv({}, async () => {
+  const urls = [];
+  global.fetch = async url => {
+    urls.push(String(url));
+    if (String(url).endsWith('/config')) return Response.json({ dependencies: [
+      { api_name: 'preprocess_image', id: 0 }, { api_name: 'generate_and_extract_glb', id: 1 },
+    ] });
+    if (String(url).endsWith('/upload')) return Response.json(['/tmp/frame.jpg']);
+    if (String(url).endsWith('/queue/join')) return Response.json({});
+    if (String(url).includes('/queue/data')) {
+      const data = urls.filter(u => u.includes('/queue/data')).length === 1
+        ? [{ path: '/tmp/frame.jpg' }] : [{ path: '/tmp/model.glb', url: 'https://other.example/model.glb' }];
+      return new Response(`data: ${JSON.stringify({ msg: 'process_completed', success: true, output: { data } })}\n`);
+    }
+    throw new Error('unexpected request');
+  };
+  await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /unexpected download origin/);
+  assert.ok(urls.every(url => !url.includes('other.example')));
+}));
+
 test('unreadable cached model retries the provider and still falls back if it fails', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
   const image = Buffer.from('unreadable-cache-frame').toString('base64');
   const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');

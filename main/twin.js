@@ -84,7 +84,9 @@ async function viaHF(image, token, signal, opts = {}) {
   ], session, headers, signal);
   const file = out.find((o) => o && typeof o.path === 'string' && o.path.endsWith('.glb'));
   if (!file) throw new Error('hf returned no GLB');
-  const glb = await fetch(file.url || `${HF_SPACE}/gradio_api/file=${file.path}`, { headers, signal });
+  const download = new URL(file.url || `${HF_SPACE}/gradio_api/file=${file.path}`, HF_SPACE);
+  if (download.origin !== new URL(HF_SPACE).origin) throw new Error('hf returned an unexpected download origin');
+  const glb = await fetch(download.toString(), { headers, signal, redirect: 'error' });
   if (!glb.ok) throw new Error(`hf download ${glb.status}`);
   return Buffer.from(await glb.arrayBuffer()).toString('base64');
 }
