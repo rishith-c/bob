@@ -142,4 +142,6 @@ function refine(bmp, seen = []) {
   return ref ? { seen: out, scale: { mmPerFrameWidth: Math.round(KNOWN_MM[ref.id] / ref.w), from: ref.id } } : { seen: out };
 }
 
-module.exports = { refine, _internal: { measure } };
+// Node (main process, tests) and a web worker (web/track-worker.js loads this file with importScripts) both use it.
+if (typeof module !== 'undefined' && module.exports) module.exports = { refine, _internal: { measure } };
+else if (typeof self !== 'undefined') self.bobPose = { refine };
