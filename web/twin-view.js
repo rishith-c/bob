@@ -35,6 +35,9 @@ window.bobTwin = {
   flyIn: () => call('flyIn'),
   loadModel: (glb) => call('loadModel', typeof glb === 'string' ? toBuffer(glb) : glb),
   playStep: (step) => call('playStep', step),
+  focus: (target, opts) => call('focus', target, opts),   // "part-id" or "part-id:anchor": fly to a close-up of it
+  resetView: () => call('resetView'),                    // back to the step's own shot
+  setViewer: (deg) => call('setViewer', deg),            // 0/90/180/270: see the bench from the maker's seat
   get debug() { return scene?.debug; },                 // tools/twincheck.py reads the live scene through this
 };
 

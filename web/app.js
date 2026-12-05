@@ -163,7 +163,9 @@ function stopSpeaking() {
 // the list is worked out from the plan's parts.
 // Names come from the bundled library; unknown parts still have readable captions offline.
 const partNames = new Map();
-function libraryPartName(id) { return partNames.get(String(id)) || String(id).replace(/-/g, ' '); }
+const PLAIN_NAMES = { 'jumper-ff': 'female-to-female jumper wires', 'jumper-mf': 'male-to-female jumper wires', 'jumper-mm': 'male-to-male jumper wires',
+  'm3-screw': 'M3 screws', 'm3-standoff': 'M3 standoffs', 'm2.5-standoff': 'M2.5 standoffs', 'power-supply-5v': 'a 5 volt supply' };
+function libraryPartName(id) { return PLAIN_NAMES[String(id)] || partNames.get(String(id)) || String(id).replace(/-/g, ' '); }
 async function loadPartNames() {
   if (typeof fetch !== 'function') return;
   try {
