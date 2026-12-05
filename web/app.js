@@ -106,9 +106,11 @@ function stopSpeaking() {
 }
 
 // ---- Camera lane (Aarav). Frames stay local until Bob is asked to look -------------------------------------
-let cameraBusy = false, cameraRevision = 0, lookBusy = false, voiceSimulated = true;
+let cameraBusy = false, cameraRevision = 0, lookBusy = false, lookRevision = 0, voiceSimulated = true;
 let cameraIssue = null, cameraCount = null;          // UI: why the camera is off, and how many exist
-const cameraNotice = 'Only Look sends a frame to Google Gemini when vision is configured.';
+const cameraNotice = 'Keep the whole part in view. Bob sends a snapshot when you ask to check your bench.';
+$('camera').style.objectFit = 'contain';             // preview the whole frame that vision receives
+$('live').title = cameraNotice;
 function frame() {
   const v = $('camera');
   if (!stream || !stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted) ||
@@ -178,14 +180,26 @@ async function toggleCamera() {
 }
 
 async function lookAtWorkbench() {
-  if (lookBusy || !steps[i]) return;
+  if (paused || thinking || lookBusy || !steps[i]) return;
   lookBusy = true;
-  const stepId = steps[i].id, revision = cameraRevision;
+  const step = steps[i], revision = cameraRevision, request = lookRevision, currentPhase = phase;
+  const button = $('look'), buttonText = button.textContent;
   $('look').disabled = true;
+  button.textContent = 'Checking…';
+  button.setAttribute('aria-busy', 'true');
   $('seen').textContent = 'Looking…';
   try {
-    const r = await window.bob.look({ image: frame(), step: steps[i] });
-    if (steps[i]?.id !== stepId || revision !== cameraRevision) {
+    const image = frame();
+    if (stream && !image) {
+      const ask = stream.getVideoTracks().some((t) => t.muted)
+        ? 'The camera is interrupted. Wait for the preview to resume, then press Look.'
+        : 'Wait for the camera preview to appear, then press Look.';
+      $('seen').textContent = ask;
+      return { seen: '', confident: false, ask };
+    }
+    const r = await window.bob.look({ image, step });
+    if (paused || thinking) return;                 // pausing must stop late captions and speech
+    if (steps[i] !== step || phase !== currentPhase || request !== lookRevision || revision !== cameraRevision) {
       $('seen').textContent = 'The step or camera changed. Press Look for a fresh observation.';
       return;
     }
@@ -194,10 +208,17 @@ async function lookAtWorkbench() {
       : voiceSimulated ? 'Demo mode: simulated voice; vision ready' : 'Vision ready';
     return r;
   } catch {
+    if (paused || thinking || request !== lookRevision || steps[i] !== step || phase !== currentPhase || revision !== cameraRevision) return;
     $('seen').textContent = 'Vision is unavailable. Try Look again or continue the guided steps.';
     $('mode').textContent = 'Demo mode: vision unavailable';
-  } finally { lookBusy = false; $('look').disabled = paused; }
+  } finally {
+    lookBusy = false;
+    button.textContent = buttonText;
+    button.setAttribute('aria-busy', 'false');
+    render();
+  }
 }
+$('pause').addEventListener('click', () => { lookRevision++; });
 
 async function listCameras(activeId) {
   if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -207,7 +228,8 @@ async function listCameras(activeId) {
     let saved;
     try { saved = localStorage.cam; } catch { /* use default */ }
     const external = cams.find((c) => c.label && !/macbook|facetime|built-in|integrated|iphone|continuity|phone|hd webcam|uvc webcam|virtual|obs/i.test(c.label));
-    const pick = cams.find((c) => c.deviceId === activeId) || cams.find((c) => c.deviceId === saved) || external || cams[0];
+    const savedChoice = cams.find((c) => c.deviceId === saved);
+    const pick = cams.find((c) => c.deviceId === activeId) || savedChoice || external || cams[0];
     $('cam-pick').replaceChildren(...cams.map((c, index) => {
       const option = document.createElement('option');
       option.value = c.deviceId;
@@ -218,7 +240,7 @@ async function listCameras(activeId) {
     if (!cams.length) $('cam-pick').replaceChildren(new Option('No camera', ''));
     // Labels are hidden before permission. After the first preview, prefer the
     // external camera if the maker has not explicitly chosen another device.
-    if (stream && !saved && external && activeId !== external.deviceId) {
+    if (stream && !savedChoice && external && activeId !== external.deviceId) {
       stopCamera();
       $('cam-pick').value = external.deviceId;
       await startCamera();
@@ -502,10 +524,15 @@ function nextStep() {
 // Bob looks while vision works, then tilts his head and asks when he is not sure.
 async function look() {
   if (paused || lookBusy) return;
+  const request = lookRevision, revision = cameraRevision, step = steps[i], currentPhase = phase;
   cancel(settleTimer);
   stopSpeaking();
   setBobState('looking');
   const [r] = await Promise.all([lookAtWorkbench(), wait(700)]);
+  if (paused || thinking || request !== lookRevision || revision !== cameraRevision || steps[i] !== step || phase !== currentPhase) {
+    if ($('bob').dataset?.state === 'looking') settleBob();
+    return;
+  }
   if (r && (!r.confident || r.ask)) {
     setBobState('unsure');
     if (muted) settleBob(4000); else speak(r.ask);

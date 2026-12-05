@@ -10,7 +10,8 @@ function demo(step, reason) {
     bracket: ['The sample bracket is partly obscured, so its holes are unclear.', 'Can you turn the bracket so the two holes face the camera?'],
     motor: ['The sample motor is beside the bracket; its fit is unclear.', 'Can you show the motor shaft and bracket from above?'],
   };
-  const [seen, ask] = examples[step] || ['This is a sample workbench observation.', 'Can you describe the part you are working on?'];
+  const [seen, ask] = (Object.hasOwn(examples, step) && examples[step]) ||
+    ['This is a sample workbench observation.', 'Can you describe the part you are working on?'];
   return { seen: `Demo mode (${reason}): ${seen}`, confident: false, ask, simulated: true };
 }
 
@@ -60,7 +61,11 @@ Return seen, confident, and ask as JSON.` },
         } },
       }),
     });
-    if (!response.ok) return demo(stepId, 'vision service unavailable');
+    if (!response.ok) {
+      const reason = response.status === 401 || response.status === 403 ? 'vision key needs attention'
+        : response.status === 429 ? 'vision is busy; try again shortly' : 'vision service unavailable';
+      return demo(stepId, reason);
+    }
     const body = await response.json();
     const text = body.output_text || body.outputs?.filter((part) => part.type === 'text').map((part) => part.text).join('');
     const result = JSON.parse(text);

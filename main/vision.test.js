@@ -37,6 +37,13 @@ test('vision boundary and failure handling', async (t) => {
   assert.doesNotMatch(JSON.stringify(failure), /secret-provider-error|test-only-key/);
   global.fetch = async () => ({ ok: false });
   assert.equal((await look({ image, step: 'bracket' })).simulated, true);
+  for (const [status, expected] of [[401, /key needs attention/], [403, /key needs attention/], [429, /try again shortly/]]) {
+    global.fetch = async () => ({ ok: false, status });
+    assert.match((await look({ image, step: 'bracket' })).seen, expected);
+  }
+  for (const step of ['constructor', '__proto__', 'toString']) {
+    assert.equal((await look({ step })).simulated, true);
+  }
   for (const content of ['not json', '{}', '{"seen":"bracket","confident":"true","ask":"Confirm?"}']) {
     global.fetch = async () => ({ ok: true, json: async () => ({ outputs: [{ type: 'text', text: content }] }) });
     assert.equal((await look({ image, step: 'bracket' })).simulated, true);

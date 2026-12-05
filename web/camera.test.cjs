@@ -11,7 +11,11 @@ async function page(options = {}) {
   const elements = new Map();
   const element = () => ({
     textContent: '', value: '', disabled: false, readyState: 2, videoWidth: 1920, videoHeight: 1080,
-    setAttribute() {}, addEventListener() {}, async play() {},
+    style: {}, attributes: {}, listeners: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); },
+    click() { if (this.disabled) return; for (const fn of this.listeners.click || []) fn(); this.onclick?.(); },
+    async play() {},
     replaceChildren(...children) { this.options = children; this.value = children.find(c => c.selected)?.value || ''; },
   });
   const track = { readyState: 'live', muted: false, stop() { this.readyState = 'ended'; },
@@ -20,20 +24,23 @@ async function page(options = {}) {
   const devices = { enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'brio', label: 'Logitech Brio' }],
     getUserMedia: async () => stream, ...options.devices };
   const context = vm.createContext({
+    setTimeout: options.setTimeout,
     document: {
+      body: element(),
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
       createElement: tag => tag === 'canvas'
         ? { getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,/9j/2Q==' }
         : element(),
     },
-    navigator: { mediaDevices: devices }, localStorage: {},
+    navigator: { mediaDevices: devices }, localStorage: options.storage || {},
     window: { addEventListener() {}, bob: {
       status: async () => ({ vision: false, voice: false }), steps: async () => steps,
-      speak: async () => ({ audio: null, simulated: true }),
+      speak: options.speak || (async () => ({ audio: null, simulated: true })),
       look: options.look || (async () => ({ seen: 'Demo mode: sample bracket.', ask: 'Can you show the holes?', simulated: true })),
     } },
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
+  elements.get('look').textContent = 'Look';
   return { run: code => vm.runInContext(code, context), track, stream, devices, elements };
 }
 
@@ -95,4 +102,92 @@ test('failed vision IPC releases Look and preserves the current instruction', as
   assert.equal(app.elements.get('look').disabled, false);
   assert.equal(app.elements.get('step').textContent, steps[0].say);
   assert.match(app.elements.get('mode').textContent, /Demo mode/);
+});
+
+test('Look shows progress, blocks duplicate requests, and restores its label', async () => {
+  let finish, calls = 0;
+  const app = await page({ look: () => { calls++; return new Promise(done => { finish = done; }); } });
+  const pending = app.run('lookAtWorkbench()');
+  assert.equal(app.elements.get('look').textContent, 'Checking…');
+  assert.equal(app.elements.get('look').attributes['aria-busy'], 'true');
+  await app.run('lookAtWorkbench()');
+  assert.equal(calls, 1);
+  finish({ seen: 'Sample scene', simulated: true });
+  await pending;
+  assert.equal(app.elements.get('look').textContent, 'Look');
+  assert.equal(app.elements.get('look').attributes['aria-busy'], 'false');
+});
+
+test('pausing or replacing a plan discards a pending result, including after resume', async () => {
+  for (const action of [
+    '$("pause").click()',
+    '$("pause").click(); $("pause").click()',
+    'steps = steps.map(s => ({...s, check: "a new plan"}))',
+    'setPhase("layout")',
+  ]) {
+    let finish;
+    const app = await page({ look: () => new Promise(done => { finish = done; }) });
+    const pending = app.run('lookAtWorkbench()');
+    app.run(action);
+    finish({ seen: 'An obsolete result', ask: 'An obsolete question', simulated: false });
+    await pending;
+    assert.doesNotMatch(app.elements.get('seen').textContent, /obsolete/);
+    assert.equal(app.elements.get('look').textContent, 'Look');
+  }
+});
+
+test('a warming camera offers guidance instead of analyzing a missing frame', async () => {
+  let calls = 0;
+  const app = await page({ look: async () => { calls++; } });
+  await app.run('toggleCamera()');
+  app.elements.get('camera').readyState = 0;
+  const result = await app.run('lookAtWorkbench()');
+  assert.match(result.ask, /preview/);
+  assert.equal(calls, 0);
+  assert.equal(app.elements.get('camera').style.objectFit, 'contain');
+});
+
+test('paused guidance never starts a vision request', async () => {
+  let calls = 0;
+  const app = await page({ look: async () => { calls++; } });
+  app.elements.get('pause').click();
+  await app.run('lookAtWorkbench()');
+  assert.equal(calls, 0);
+});
+
+test('pause and resume during the mascot delay cannot speak an old observation', async () => {
+  const timers = [], spoken = [];
+  const app = await page({
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    speak: async ({ text }) => { spoken.push(text); return { audio: null, simulated: true }; },
+  });
+  const pending = app.run('look()');
+  await Promise.resolve();
+  app.elements.get('pause').click();
+  app.elements.get('pause').click();
+  for (const timer of timers.filter(t => t.ms === 700)) timer.fn();
+  await pending;
+  assert.ok(!spoken.includes('Can you show the holes?'));
+});
+
+test('a removed saved camera does not prevent selecting the external webcam', async () => {
+  let permission = false;
+  const picked = [];
+  const app = await page({ storage: { cam: 'removed-camera' }, devices: {
+    enumerateDevices: async () => [
+      { kind: 'videoinput', deviceId: 'laptop', label: permission ? 'Integrated Camera' : '' },
+      { kind: 'videoinput', deviceId: 'brio', label: permission ? 'Logitech Brio' : '' },
+    ],
+  } });
+  app.devices.getUserMedia = async ({ video }) => {
+    const id = video.deviceId.exact;
+    picked.push(id);
+    permission = true;
+    app.track.readyState = 'live';
+    app.track.getSettings = () => ({ deviceId: id });
+    return app.stream;
+  };
+  await app.run('toggleCamera()');
+  assert.deepEqual(picked, ['laptop', 'brio']);
+  assert.equal(app.elements.get('cam-pick').value, 'brio');
 });
