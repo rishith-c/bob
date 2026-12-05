@@ -113,6 +113,11 @@ test('HF configuration errors report their HTTP status', () => withEnv({}, async
   await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /hf config 503/);
 }));
 
+test('HF rejects configuration without endpoint definitions', () => withEnv({}, async () => {
+  global.fetch = async () => Response.json({});
+  await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /config has no dependencies/);
+}));
+
 test('HF rejects an upload response without a file path before starting generation', () => withEnv({}, async () => {
   let calls = 0;
   global.fetch = async url => {
