@@ -107,6 +107,24 @@ test('HF rejects a model URL on another origin without sending the token there',
   assert.ok(urls.every(url => !url.includes('other.example')));
 }));
 
+test('HF rejects an empty model download', () => withEnv({}, async () => {
+  let queueReads = 0;
+  global.fetch = async url => {
+    url = String(url);
+    if (url.endsWith('/config')) return Response.json({ dependencies: [
+      { api_name: 'preprocess_image', id: 0 }, { api_name: 'generate_and_extract_glb', id: 1 },
+    ] });
+    if (url.endsWith('/upload')) return Response.json(['/tmp/frame.jpg']);
+    if (url.endsWith('/queue/join')) return Response.json({});
+    if (url.includes('/queue/data')) {
+      const data = ++queueReads === 1 ? [{ path: '/tmp/frame.jpg' }] : [{ path: '/tmp/model.glb' }];
+      return new Response(`data: ${JSON.stringify({ msg: 'process_completed', success: true, output: { data } })}\n`);
+    }
+    return new Response('');
+  };
+  await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /empty GLB/);
+}));
+
 test('unreadable cached model retries the provider and still falls back if it fails', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
   const image = Buffer.from('unreadable-cache-frame').toString('base64');
   const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');

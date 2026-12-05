@@ -88,7 +88,9 @@ async function viaHF(image, token, signal, opts = {}) {
   if (download.origin !== new URL(HF_SPACE).origin) throw new Error('hf returned an unexpected download origin');
   const glb = await fetch(download.toString(), { headers, signal, redirect: 'error' });
   if (!glb.ok) throw new Error(`hf download ${glb.status}`);
-  return Buffer.from(await glb.arrayBuffer()).toString('base64');
+  const bytes = Buffer.from(await glb.arrayBuffer());
+  if (!bytes.length) throw new Error('hf returned an empty GLB');
+  return bytes.toString('base64');
 }
 
 function simulated(error) {
