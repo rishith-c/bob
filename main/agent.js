@@ -16,6 +16,12 @@ const LLM = process.env.ELEVENLABS_AGENT_LLM || 'gemini-3.5-flash';   // measure
 const API = 'https://api.elevenlabs.io/v1';
 const TURN_MS = 25000;
 const { extractJson, normalizeReply, earlySay } = brain._internal;
+// The brain lane's datasheet facts and wiring recipe for the parts in this talk, sent once per part with the next
+// message, the same way the Claude brain gets them (brain.js reference/noteParts).
+const reference = () => { try { return brain._internal.reference?.() || ''; } catch { return ''; } };
+const noteParts = (list) => {
+  try { brain._internal.noteParts?.(list.map((p) => (p && p.id) || p).filter((id) => typeof id === 'string' && id)); } catch {}
+};
 // Bob's own brain prompt, plus what this agent needs on top: it only hears words, and it should build what the maker
 // asked for, not steer them back to the demo parts.
 const AGENT_NOTES = `
@@ -23,6 +29,9 @@ More for this conversation:
 - Go with the maker's choices. If they name a board or part that is not on the known list (a Jetson Nano, an ESP32, a
   propeller, a hull), use it in the plan with a short kebab-case id of your own. Never swap it for a listed part
   unless they ask, and never add parts that make no sense for the build (no wheels on a boat).
+- As soon as the maker names parts, send "plan" with a title and every part id you know so far (library ids where
+  they match), and send it again whenever a part is added. Bob looks up their datasheets from it, and the facts reach
+  you as a [Reference for Bob] note: use its exact pins and voltages, and never read it out.
 - One question per turn, always. Keep every turn under 25 words.
 - When the build starts, send the whole plan in plan.steps: 6 to 10 short steps that cover every part in the plan,
   in build order, power last. Say only the first step.
@@ -101,7 +110,7 @@ async function turn(text, onSay) {
   if (!session || session.closed) session = open();
   const s = session;
   await s.ready;
-  const message = [...notes, text].join('\n');
+  const message = [...notes, text, reference()].filter(Boolean).join('\n');
   notes = [];
   let spoke = null;
   s.onPartial = (partial) => { if (!spoke) { const say = earlySay(partial); if (say) { spoke = say; onSay?.(say); } } };
@@ -115,6 +124,8 @@ async function turn(text, onSay) {
   const out = normalizeReply(extractJson(reply), lastPhase) || normalizeReply({ say: reply }, lastPhase);
   if (!out) throw new Error('agent gave no answer');
   if (!spoke) onSay?.(out.say);
+  if (out.inventory && Array.isArray(out.inventory.seen)) noteParts(out.inventory.seen);
+  if (out.plan && Array.isArray(out.plan.parts)) noteParts(out.plan.parts);
   return out;
 }
 

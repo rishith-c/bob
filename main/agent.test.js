@@ -92,3 +92,18 @@ test('no agent, no key, or a failure: null, so the scripted brain takes over', a
   assert.equal(await agent.ask({ text: 'hi' }), null);
   assert.equal(sockets.length, 0);
 });
+
+test('the parts in the plan bring the brain lane\'s datasheet facts and recipe with the next message, once', async () => {
+  require('./brain').reset();
+  const heard = [];
+  reply = (text) => { heard.push(text); return JSON.stringify({ say: 'Okay.', phase: 'plan', plan: { title: 'Pan head', parts: ['raspberry-pi-4', 'mg996r', 'propeller'] } }); };
+  await agent.ask({ text: 'a pan head with a Pi and a big servo' });
+  await agent.ask({ text: 'yes' });
+  await agent.ask({ text: 'ok' });
+  assert.doesNotMatch(heard[0], /Reference for Bob/);                     // nothing known yet
+  assert.match(heard[1], /^yes\n\[Reference for Bob/);                    // after the maker's words, like the Claude brain
+  assert.match(heard[1], /MG996R/);
+  assert.match(heard[1], /Raspberry Pi 4/);
+  assert.equal(heard[2], 'ok');                                           // once per part, not every turn
+  require('./brain').reset();
+});
