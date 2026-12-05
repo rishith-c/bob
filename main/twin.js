@@ -116,6 +116,7 @@ async function build({ image } = {}) {
   try {
     if (fs.existsSync(cached)) {
       const glb = fs.readFileSync(cached).toString('base64');
+      if (!glb) throw new Error('empty cached model');
       let meta = 'cache';
       try { if (fs.existsSync(`${cached}.src`)) meta = fs.readFileSync(`${cached}.src`, 'utf8'); } catch {}
       return done({ glb, source: `cache:${meta}`, simulated: false });

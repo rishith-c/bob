@@ -152,6 +152,20 @@ test('unreadable cache metadata does not discard a readable cached model', () =>
   } finally { fs.readFileSync = readFile; }
 }));
 
+test('an empty cached model is retried instead of returned as a successful twin', () => withEnv({ NVIDIA_API_KEY: 'test-key' }, async () => {
+  const image = Buffer.from('empty-cache-frame').toString('base64');
+  const hash = require('node:crypto').createHash('sha1').update(image).digest('hex');
+  const cached = path.join(testCache, 'bob-twin', `${hash}.glb`);
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, '');
+  let calls = 0;
+  global.fetch = async () => { calls++; return new Response('unavailable', { status: 503 }); };
+  const r = await twin.build({ image });
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(r.simulated, true);
+  assert.ok(r.glb);
+}));
+
 test('timeout after 120 s falls back to simulated', (t) => withEnv({ HF_TOKEN: 'test-token' }, async () => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A fetch that never answers until aborted.
