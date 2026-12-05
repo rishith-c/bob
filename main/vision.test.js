@@ -23,6 +23,9 @@ test('vision boundary and failure handling', async (t) => {
     assert.ok(result.ask);
   }
   process.env.VISION_API_KEY = 'test-only-key';
+  for (const request of [undefined, null, 42, 'invalid']) {
+    assert.equal((await look(request)).simulated, true);
+  }
   for (const bad of [null, 42, 'bad', 'YWJjZA==', 'A'.repeat(6 * 1024 * 1024)]) {
     assert.equal((await look({ image: bad, step: 'bracket' })).simulated, true);
   }

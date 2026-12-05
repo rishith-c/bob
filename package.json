@@ -17,7 +17,7 @@
   "build": {
     "appId": "com.bob.workbench",
     "productName": "Bob",
-    "files": ["main/**", "web/**", "demo/**", "build/icon.*", "package.json"],
+    "files": ["main/**", "web/**", "demo/**", "library/manifest.json", "library/parts/**", "library/thumbs/**", "build/icon.*", "package.json"],
     "win": {
       "icon": "build/icon.ico"
     },

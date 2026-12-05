@@ -15,7 +15,8 @@ function demo(step, reason) {
   return { seen: `Demo mode (${reason}): ${seen}`, confident: false, ask, simulated: true };
 }
 
-async function look({ image, step } = {}) {
+async function look(request = {}) {
+  const { image, step } = request && typeof request === 'object' ? request : {};
   const stepId = typeof step === 'string' ? step : step?.id;
   const current = step && typeof step === 'object' && typeof step.id === 'string' &&
     typeof step.say === 'string' && typeof step.check === 'string' &&

@@ -45,17 +45,7 @@ const frames = {
 // Voice lane: on a laptop without Claude Code, Bob's brain is the team's ElevenLabs Agent (main/agent.js), so he
 // answers what the maker actually said instead of the demo script. Where Claude Code is signed in, nothing changes.
 const agent = require('./agent');
-async function think(req, onSay) {
-  if (!brain.available() && agent.live()) {
-    // The agent can't see camera frames: it is told plainly, and answers from the plan it made.
-    const text = typeof req?.image === 'string'
-      ? '(Bob, not the maker: the parts are laid out under the camera, but Bob cannot see camera frames on this laptop. Say so in a few words, assume the plan parts are there unless the maker said otherwise, use phase "inventory" with no action, and ask if they are ready to start building.)'
-      : req?.text;
-    const r = await agent.ask({ text }, { onSay });
-    if (r) return r;
-  }
-  return brain.ask(req, { onSay });
-}
+const think = require('./connection').createThink({ brain, agent });
 
 function createWindow() {
   const win = new BrowserWindow({

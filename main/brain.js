@@ -469,7 +469,7 @@ function ask(req = {}, { onSay } = {}) {
     }
     if (!out) {
       out = { ...simulate(req), simulated: true, ms: Date.now() - t0 };
-      onSay?.(out.say);
+      onSay?.(out.say, { simulated: true });
     }
     if (out.phase) lastPhase = out.phase;
     return out;

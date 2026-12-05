@@ -11,6 +11,7 @@ async function page(options = {}) {
   const elements = new Map();
   const canvases = [];
   const events = [];
+  const placements = [];
   const element = () => ({
     textContent: '', value: '', disabled: false, readyState: 2, videoWidth: 1920, videoHeight: 1080,
     style: {}, attributes: {}, listeners: {},
@@ -27,6 +28,8 @@ async function page(options = {}) {
     getUserMedia: async () => stream, ...options.devices };
   const context = vm.createContext({
     setTimeout: options.setTimeout,
+    Worker: options.Worker,
+    VideoFrame: class { close() {} },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     document: {
       body: element(),
@@ -40,16 +43,18 @@ async function page(options = {}) {
       },
     },
     navigator: { mediaDevices: devices }, localStorage: options.storage || {},
-    window: { addEventListener() {}, dispatchEvent(event) { events.push(event); return true; }, bob: {
+    window: { addEventListener() {}, dispatchEvent(event) { events.push(event); return true; },
+      bobTwin: { setPhase() {}, showCapture() {}, flyIn() {}, playStep() {}, placeParts(...args) { placements.push(args); } }, bob: {
       status: async () => ({ vision: false, voice: false }), steps: async () => steps,
       speak: options.speak || (async () => ({ audio: null, simulated: true })),
       look: options.look || (async () => ({ seen: 'Demo mode: sample bracket.', ask: 'Can you show the holes?', simulated: true })),
       ask: options.ask,
+      spot: options.spot,
     } },
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
   elements.get('look').textContent = 'Look';
-  return { run: code => vm.runInContext(code, context), track, stream, devices, elements, canvases, events };
+  return { run: code => vm.runInContext(code, context), track, stream, devices, elements, canvases, events, placements };
 }
 
 test('media errors leave controls usable and demo guidance available', async () => {
@@ -339,4 +344,89 @@ test('explicit sample build follows the full flow without invoking the model or 
   await app.run('nextStep()');
   assert.equal(app.run('i'), 1);
   assert.equal(calls, 0);
+});
+
+test('late inventory cannot change the plan or twin after pause or camera shutdown', async () => {
+  for (const action of ['$("pause").click()', 'stopCamera()']) {
+    let finish;
+    const app = await page({ ask: () => new Promise(resolve => { finish = resolve; }),
+      setTimeout: (fn, ms) => { if (ms === 700) fn(); return 0; } });
+    await app.run('toggleCamera()');
+    app.run('setPhase("layout")');
+    const pending = app.run('runInventory()');
+    app.run(action);
+    finish({ say: 'Late inventory', phase: 'inventory', simulated: false, inventory: { seen: [{ id: 'old-part' }] } });
+    await pending;
+    assert.equal(app.run('phase'), 'layout');
+    assert.equal(app.run('thinking'), false);
+    assert.equal(app.run('lastSeen'), null);
+    assert.equal(app.placements.length, 0);
+  }
+});
+
+function workers() {
+  const instances = [];
+  class FakeWorker {
+    constructor() { instances.push(this); }
+    postMessage() {}
+    terminate() { this.terminated = true; }
+  }
+  return { instances, Worker: FakeWorker };
+}
+
+test('tracking from an old inventory or camera session is discarded', async () => {
+  for (const action of ['lastSeen = [{id:"new-part"}]; trackReset()', 'stopCamera()']) {
+    const pool = workers();
+    const app = await page({ Worker: pool.Worker });
+    await app.run('toggleCamera()');
+    app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+    const pending = app.run('trackTick()');
+    app.run(action);
+    pool.instances[0].onmessage({ data: { seen: [{ id: 'stale-part' }] } });
+    await pending;
+    assert.notEqual(app.run('lastSeen[0].id'), 'stale-part');
+    assert.equal(app.placements.length, 0);
+    assert.equal(app.run('trackBusy'), false);
+  }
+});
+
+test('crashed tracking worker is replaced and the next tick can succeed', async () => {
+  const pool = workers();
+  const app = await page({ Worker: pool.Worker });
+  await app.run('toggleCamera()');
+  app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+  const failed = app.run('trackTick()');
+  pool.instances[0].onerror();
+  await failed;
+  assert.equal(pool.instances[0].terminated, true);
+  assert.equal(app.run('trackBusy'), false);
+  const retry = app.run('trackTick()');
+  pool.instances[1].onmessage({ data: { seen: [{ id: 'fresh-part' }] } });
+  await retry;
+  assert.equal(app.run('lastSeen[0].id'), 'fresh-part');
+});
+
+test('silent tracking worker times out instead of locking tracking forever', async () => {
+  const pool = workers(), timers = [];
+  const app = await page({ Worker: pool.Worker, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+  const pending = app.run('trackTick()');
+  timers.find(t => t.ms === 3000).fn();
+  await pending;
+  assert.equal(app.run('trackBusy'), false);
+  assert.equal(pool.instances[0].terminated, true);
+});
+
+test('late new-part recognition cannot add parts after the maker pauses', async () => {
+  let finish;
+  const app = await page({ spot: () => new Promise(resolve => { finish = resolve; }) });
+  await app.run('toggleCamera()');
+  app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+  const pending = app.run('spot({x:0.2,y:0.2,w:0.1,h:0.1})');
+  app.elements.get('pause').click();
+  finish({ part: { id: 'late-part' }, say: 'New part.' });
+  await pending;
+  assert.equal(app.run('lastSeen.length'), 1);
+  assert.equal(app.placements.length, 0);
 });

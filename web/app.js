@@ -893,54 +893,83 @@ async function talk(text, next = false) {
 }
 
 async function runInventory() {
-  if (thinking) return;
+  if (paused || thinking || lookBusy) return;
   thinking = true;
   early = null;
   stopSpeaking();
   render();
   setBobState('looking');
-  let image = frame();
-  if (stream && !image) {
+  const currentPhase = phase, request = lookRevision;
+  let source = stream, revision = cameraRevision;
+  const current = () => !paused && phase === currentPhase && request === lookRevision && source === stream && revision === cameraRevision;
+  try {
+    let image = frame();
+    if (stream && !image) {
+      $('seen').textContent = 'Wait for the camera preview to resume, or choose the sample bench.';
+      return;
+    }
+    const sample = !image;
+    if (sample) {
+      showSampleBench();
+      source = stream; revision = cameraRevision;
+      image = await sampleFrame();
+    }
+    if (!current()) return;
+    if (!image) { $('seen').textContent = 'The sample photo could not load. Try again or turn on the camera.'; return; }
+    window.bobTwin?.showCapture(sample ? sampleBenchPath() : 'data:image/jpeg;base64,' + image);
+    $('seen').textContent = sample ? 'No camera frame, so Bob is looking at the sample bench photo.' : 'Looking at your bench…';
+    const [r] = await Promise.all([brain({ image }), wait(700)]);
+    if (!current()) return;
+    await apply(r, true);
+  } catch {
+    if (current()) $('seen').textContent = 'The bench check could not finish. Try again; your current plan is unchanged.';
+  } finally {
     thinking = false;
-    $('seen').textContent = 'Wait for the camera preview to resume, or choose the sample bench.';
-    settleBob();
     render();
-    return;
+    if ($('bob').dataset?.state === 'looking') settleBob();
   }
-  const sample = !image;
-  if (sample) { showSampleBench(); image = await sampleFrame(); }
-  window.bobTwin?.showCapture(sample ? sampleBenchPath() : 'data:image/jpeg;base64,' + image);
-  $('seen').textContent = sample ? 'No camera frame, so Bob is looking at the sample bench photo.' : 'Looking at your bench…';
-  const [r] = await Promise.all([brain({ image }), wait(700)]);
-  thinking = false;
-  render();
-  await apply(r, true);
-  render();
 }
 
 // Live tracking: once inventory has run and the camera is live, about 8 times a second the frame goes to
 // bob.track (exact x, y, angle; no AI) and the twin follows the real parts. A tick is skipped while the last call
 // is still out, nothing runs while the window is hidden, and it idles whenever the camera is off.
-let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackStream = null;
+let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackStream = null, trackingRevision = 0;
 function grab(v, width, seen) {                       // poses refined in track-worker.js (main/pose.js), off the main thread
   trackWorker ??= new Worker('track-worker.js');
   const frame = new VideoFrame(v, { timestamp: 0 });  // wraps the current picture: no pixel read on the page
-  return new Promise((done) => {
-    trackWorker.onmessage = (e) => done(e.data);
-    trackWorker.postMessage({ frame, width, seen }, [frame]);
+  return new Promise((done, reject) => {
+    const worker = trackWorker;
+    const finish = (error, result) => {
+      cancel(timer);
+      worker.onmessage = worker.onerror = null;
+      if (error) {
+        frame.close?.();
+        worker.terminate();
+        if (trackWorker === worker) trackWorker = null;
+        reject(error);
+      } else done(result);
+    };
+    const timer = later(() => finish(new Error('Tracking worker timed out')), 3000);
+    worker.onmessage = e => finish(null, e.data);
+    worker.onerror = () => finish(new Error('Tracking worker failed'));
+    try { worker.postMessage({ frame, width, seen }, [frame]); }
+    catch { finish(new Error('Could not transfer the camera frame')); }
   });
 }
 async function trackTick() {
   const v = $('camera');
-  if (trackBusy || !lastSeen || !stream || document.hidden || !v.videoWidth) return;
+  if (trackBusy || paused || !lastSeen || !stream || document.hidden || !v.videoWidth || !['inventory', 'build'].includes(phase)) return;
   trackBusy = true;
   try {
     if (trackStream !== stream) { trackStream = stream; trackReset(); }   // the camera restarted
+    const source = stream, revision = cameraRevision, inventory = trackingRevision;
+    const current = () => source === stream && revision === cameraRevision && inventory === trackingRevision && !paused && !document.hidden && ['inventory', 'build'].includes(phase);
     let r = await grab(v, 1280, lastSeen);
+    if (!current()) return;
     if (r?.data && window.bob.track) {               // pose.js didn't load in the worker: measure in main over IPC
       r = await window.bob.track({ data: new Uint8ClampedArray(r.data), width: r.width, height: r.height, seen: lastSeen });
     }
-    if (r?.seen && stream) {
+    if (r?.seen && current()) {
       // A part lost for 2 s while another of the same kind is in plain view is that same part, moved: drop the stale copy.
       lastSeen = r.seen.filter((p) => !(p.lost >= 30 && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
@@ -950,7 +979,7 @@ async function trackTick() {
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
 }
-function trackReset() { trackWorker?.postMessage({ reset: true }); }
+function trackReset() { trackingRevision++; trackWorker?.postMessage({ reset: true }); }
 // Hands-free checking: when the maker's hands leave the bench during a build step, Bob looks by himself. If the
 // step is plainly done he says what he saw and moves on; if not he keeps quiet (pressing Next still asks out loud).
 let autoBusy = false;
@@ -968,14 +997,15 @@ async function autoCheck() {
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
 let spotBusy = false, benchNotes = [];
 async function spot(box) {
-  if (spotBusy || !window.bob.spot || !lastSeen) return;   // one at a time; a fresh box during a spot is dropped
+  if (paused || thinking || spotBusy || !window.bob.spot || !lastSeen) return;   // one at a time; a fresh box during a spot is dropped
   const image = frame();
   if (!image) return;
   spotBusy = true;
+  const source = stream, revision = cameraRevision, inventory = trackingRevision, request = lookRevision, currentPhase = phase;
   try {
     const r = await window.bob.spot({ image, box });
     const p = r?.part;
-    if (!p || !lastSeen || !stream) return;            // a hand, a tool or a shadow
+    if (!p || !lastSeen || !stream || paused || request !== lookRevision || source !== stream || revision !== cameraRevision || inventory !== trackingRevision || phase !== currentPhase) return;
     const lost = lastSeen.findIndex((s) => s.id === p.id && !s.measured);   // moved faster than the tracker
     if (lost >= 0) lastSeen = lastSeen.map((s, k) => (k === lost ? { ...s, ...p, key: s.key } : s));
     else {
