@@ -63,7 +63,7 @@ async function speak(text) {
   cancel(settleTimer);
   setBobState('speaking');
   let audio = null;
-  try { ({ audio } = await window.bob.speak({ text })); } catch { /* captions only */ }
+  try { ({ audio } = await window.bob.speak({ text, slow })); } catch { /* captions only */ }
   if (muted || paused) { endSpeech(); return settleBob(); }
   if (!audio) {                                     // simulated voice: Bob mouths the line for about as long as it takes to read
     const ms = Math.min(4500, 900 + text.split(/\s+/).length * (slow ? 330 : 260));
@@ -78,7 +78,7 @@ async function speak(text) {
   }
   const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))], { type: 'audio/mpeg' }));
   const a = new Audio(url);
-  a.playbackRate = slow ? 0.85 : 1;
+  a.playbackRate = 1;                               // slow mode is done by ElevenLabs (speed 0.85), so the voice stays natural
   playing = a;
   try {                                             // speakLevel follows the real voice
     audioCtx ??= new AudioContext();
@@ -265,6 +265,64 @@ function stopMic() {
   micStream = null;
   micState = micState === 'on' ? 'off' : micState;
 }
+
+// ---- Voice lane (varun/claude): push-to-talk -> bob.listen (ElevenLabs Speech to Text) -> the same path as typing.
+// Hold Space anywhere (except while typing), or press and hold the mic button. A quick click on the mic still only
+// turns it on or off. Starting to talk stops Bob mid-sentence (barge-in).
+let recorder = null, recordStart = 0, holdTimer = 0, heldMic = false;
+const typingIn = (el) => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+async function startTalking() {
+  if (recorder || paused || typeof MediaRecorder === 'undefined') return;
+  stopSpeaking();                                      // barge-in
+  if (!micStream) { await startMic(); render(); }
+  if (!micStream) { $('seen').textContent = 'Bob can\'t hear you: the mic is off or blocked. You can type instead.'; return; }
+  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+  const rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => sendSpeech(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }), Date.now() - recordStart);
+  recorder = rec;
+  recordStart = Date.now();
+  rec.start();
+  data($('mic'), 'talking', 'true');
+  setBobState('listening');
+  $('seen').textContent = 'Listening…';
+}
+function stopTalking() {
+  if (!recorder) return;
+  const rec = recorder;
+  recorder = null;
+  data($('mic'), 'talking', 'false');
+  if (rec.state !== 'inactive') rec.stop();
+}
+async function sendSpeech(blob, ms) {
+  if (ms < 300 || blob.size < 800) { $('seen').textContent = ''; return settleBob(); }   // a tap, not speech
+  $('seen').textContent = 'Got it…';
+  setBobState('thinking');
+  const audio = await new Promise((resolve) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => resolve('');
+    fr.readAsDataURL(blob);
+  });
+  let r = { text: null, simulated: true };
+  try { r = await window.bob.listen({ audio, mime: blob.type }); } catch { /* falls through to the typed path */ }
+  if (r.text == null) { $('seen').textContent = 'Voice input isn\'t available right now. Type it instead.'; return settleBob(); }
+  if (!r.text) { $('seen').textContent = 'I didn\'t catch that. Hold Space and try again.'; return settleBob(); }
+  $('seen').textContent = '“' + r.text + '”';
+  $('ask-input').value = r.text;                       // same route as typing: quick commands in the build, else the brain
+  $('ask').requestSubmit();
+}
+document.addEventListener?.('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || typingIn(e.target)) return;
+  e.preventDefault();
+  startTalking();
+});
+document.addEventListener?.('keyup', (e) => { if (e.code === 'Space' && recorder) { e.preventDefault(); stopTalking(); } });
+window.addEventListener?.('blur', stopTalking);
+$('mic').addEventListener?.('pointerdown', () => { heldMic = false; holdTimer = later(() => { heldMic = true; startTalking(); }, 280); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('mic').addEventListener?.(ev, () => { cancel(holdTimer); if (heldMic) stopTalking(); });
+$('mic').addEventListener?.('click', (e) => { if (heldMic) { heldMic = false; e.stopImmediatePropagation(); } }, true);   // a hold isn't a toggle
 
 // ---- UI: the controls' real states --------------------------------------------------------------------------
 function setControl(id, state, text, showLabel) {
