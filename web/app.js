@@ -55,50 +55,84 @@ function voice(text) {
   early = null;
   speak(text);
 }
-let audioCtx = null, endSpeech = () => {}, speechDone = Promise.resolve();
+let audioCtx = null, endSpeech = () => {}, speechDone = Promise.resolve(), talkId = 0;
+// Streams a reply sentence by sentence: every sentence is requested at once, and Bob starts on the first one as
+// soon as it arrives instead of waiting for the whole reply to be synthesized. The first piece is kept short so it
+// comes back fastest; later ones are grouped (up to ~180 characters) so the voice keeps its flow.
+// Keep in step with pieces() in main/voice.js, which warms the same pieces (a test checks they match).
+function pieces(text) {
+  const sentences = text.split(/(?<=[.!?]["')\]]*)\s+/).map((s) => s.trim()).filter(Boolean);   // never inside 3.3
+  const out = [];
+  for (const s of sentences) {
+    const last = out[out.length - 1];
+    if (last && (last.length < 24 || (out.length > 1 && last.length + s.length < 180))) out[out.length - 1] = last + ' ' + s;
+    else out.push(s);
+  }
+  return out;
+}
 async function speak(text) {
   stopSpeaking();
   if (muted || paused || !text) return;
+  const id = ++talkId, live = () => id === talkId && !muted && !paused;
   speechDone = new Promise((r) => { endSpeech = r; });
   cancel(settleTimer);
   setBobState('speaking');
-  let audio = null;
-  try { ({ audio } = await window.bob.speak({ text, slow })); } catch { /* captions only */ }
-  if (muted || paused) { endSpeech(); return settleBob(); }
-  if (!audio) {                                     // simulated voice: Bob mouths the line for about as long as it takes to read
-    const ms = Math.min(4500, 900 + text.split(/\s+/).length * (slow ? 330 : 260));
-    const tick = (t) => {
-      window.bobMascot?.speakLevel(0.35 + 0.3 * Math.abs(Math.sin(t / 110)) * Math.abs(Math.sin(t / 370)));
-      levelLoop = frameLoop(tick);
-    };
-    if (window.bobMascot) levelLoop = frameLoop(tick);
-    settleBob(ms);
-    later(endSpeech, ms);
-    return;
+  const parts = pieces(text);
+  const clips = parts.map((t) => window.bob.speak({ text: t, slow }).then((r) => r?.audio || null, () => null));
+  for (let n = 0; n < clips.length; n++) {
+    const audio = await clips[n];
+    if (!live()) return;
+    if (!audio) {                                   // no voice: Bob mouths the rest for about as long as it takes to read
+      const words = parts.slice(n).join(' ').split(/\s+/).length;
+      const ms = Math.min(4500, 900 + words * (slow ? 330 : 260));
+      const tick = (t) => {
+        window.bobMascot?.speakLevel(0.35 + 0.3 * Math.abs(Math.sin(t / 110)) * Math.abs(Math.sin(t / 370)));
+        levelLoop = frameLoop(tick);
+      };
+      if (window.bobMascot) levelLoop = frameLoop(tick);
+      settleBob(ms);
+      later(() => { if (id === talkId) endSpeech(); }, ms);
+      return;
+    }
+    const played = await playClip(audio);
+    if (!live()) return;
+    if (!played) break;                             // a clip that won't play ends the line; the caption is still there
   }
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))], { type: 'audio/mpeg' }));
-  const a = new Audio(url);
-  a.playbackRate = 1;                               // slow mode is done by ElevenLabs (speed 0.85), so the voice stays natural
-  playing = a;
-  try {                                             // speakLevel follows the real voice
-    audioCtx ??= new AudioContext();
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 1024;
-    audioCtx.createMediaElementSource(a).connect(analyser).connect(audioCtx.destination);
-    const buf = new Float32Array(analyser.fftSize);
-    const tick = () => {
-      analyser.getFloatTimeDomainData(buf);
-      let sum = 0;
-      for (const v of buf) sum += v * v;
-      window.bobMascot?.speakLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+  settleBob();
+  endSpeech();
+}
+// Plays one mp3 clip with the mascot's mouth following its level. Resolves true when it played to the end.
+function playClip(audio) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))], { type: 'audio/mpeg' }));
+    const a = new Audio(url);
+    a.playbackRate = 1;                             // slow mode is done by ElevenLabs (speed 0.85), so the voice stays natural
+    playing = a;
+    try {                                           // speakLevel follows the real voice
+      audioCtx ??= new AudioContext();
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      audioCtx.createMediaElementSource(a).connect(analyser).connect(audioCtx.destination);
+      const buf = new Float32Array(analyser.fftSize);
+      const tick = () => {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        window.bobMascot?.speakLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+        levelLoop = frameLoop(tick);
+      };
+      if (levelLoop) cancelAnimationFrame(levelLoop);
       levelLoop = frameLoop(tick);
-    };
-    levelLoop = frameLoop(tick);
-  } catch { /* plays without levels */ }
-  a.onended = a.onerror = () => { URL.revokeObjectURL(url); if (playing === a) { playing = null; settleBob(); endSpeech(); } };
-  try { await audioCtx?.resume(); await a.play(); } catch { playing = null; settleBob(); endSpeech(); }
+    } catch { /* plays without levels */ }
+    const finish = (ok) => { URL.revokeObjectURL(url); if (playing === a) playing = null; a.onpause = null; resolve(ok); };
+    a.onended = () => finish(true);
+    a.onerror = () => finish(false);
+    a.onpause = () => { if (!a.ended) finish(false); };   // stopSpeaking() pauses it
+    (audioCtx ? audioCtx.resume() : Promise.resolve()).then(() => a.play()).catch(() => finish(false));
+  });
 }
 function stopSpeaking() {
+  talkId++;
   if (playing) { playing.pause(); playing = null; }
   endSpeech();
   stopLevels();

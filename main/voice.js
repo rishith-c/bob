@@ -212,11 +212,24 @@ async function listen({ audio, mime = 'audio/webm' } = {}) {
   return { text: null, simulated: true, error: sharedError };
 }
 
+// The page speaks a reply in pieces (first sentence alone, then groups up to ~180 characters) so Bob starts talking
+// sooner. Same function as pieces() in web/app.js, so warmed clips are exactly the pieces the page asks for.
+function pieces(text) {
+  const sentences = text.split(/(?<=[.!?]["')\]]*)\s+/).map((s) => s.trim()).filter(Boolean);   // never inside 3.3
+  const out = [];
+  for (const s of sentences) {
+    const last = out[out.length - 1];
+    if (last && (last.length < 24 || (out.length > 1 && last.length + s.length < 180))) out[out.length - 1] = last + ' ' + s;
+    else out.push(s);
+  }
+  return out;
+}
+
 // Says lines ahead of time into the clip cache, two at a time, so the first time Bob reads a known line it plays at
 // once. Quiet: a failure only means that line is fetched when it's needed. Returns how many clips are ready.
 async function warm(lines = [], { slow = false } = {}) {
   if (!live()) return 0;
-  const todo = unique(lines.map(spoken));
+  const todo = unique(lines.flatMap((l) => pieces(String(l ?? ''))).map(spoken));
   let ready = 0;
   const worker = async () => {
     for (let line; (line = todo.shift()) !== undefined;) {
@@ -228,4 +241,4 @@ async function warm(lines = [], { slow = false } = {}) {
   return ready;
 }
 
-module.exports = { speak, listen, live, warm, spoken, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };
+module.exports = { speak, listen, live, warm, spoken, pieces, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };

@@ -182,3 +182,22 @@ test('warm: fetches each line once, and a line asked for meanwhile shares that r
   delete process.env.ELEVENLABS_API_KEY;
   assert.equal(await voice.warm(['x']), 0);                  // no voice: nothing to warm, no network
 });
+
+test('pieces: first sentence alone, then grouped; same function as the page uses', () => {
+  assert.deepEqual(voice.pieces('Grab the yellow TT motor first. Put it on the plate. Then add two screws. Done!'),
+    ['Grab the yellow TT motor first.', 'Put it on the plate. Then add two screws. Done!']);
+  assert.deepEqual(voice.pieces('Hi. I am Bob. What are we building today?'), ['Hi. I am Bob. What are we building today?']);   // short lines stay one clip
+  assert.deepEqual(voice.pieces('No full stop at the end'), ['No full stop at the end']);
+  assert.deepEqual(voice.pieces('Wire the red lead to the 3.3 volt pin. OK?'), ['Wire the red lead to the 3.3 volt pin.', 'OK?']);
+  assert.deepEqual(voice.pieces(''), []);
+  const page = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'app.js'), 'utf8');
+  const body = (src) => src.match(/function pieces\(text\) \{[\s\S]*?\n\}/)[0];
+  assert.equal(body(page), body(require('fs').readFileSync(__filename.replace('voice.test.js', 'voice.js'), 'utf8')));
+});
+
+test('warm: warms the same pieces the page will ask for', async () => {
+  const said = [];
+  global.fetch = async (_u, init) => { said.push(JSON.parse(init.body).text); return ok(mp3); };
+  await voice.warm(['Grab the yellow TT motor first. Put it on the plate.']);
+  assert.deepEqual(said.sort(), ['Grab the yellow TT motor first.', 'Put it on the plate.']);
+});
