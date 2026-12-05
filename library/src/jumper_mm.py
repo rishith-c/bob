@@ -15,15 +15,12 @@ WIRE_R = 0.55
 
 # housing: square tube, softened edges, front chamfer, terminal cavity, latch window, wire entry
 h = Box(H_W, H_W, H_L).translate((0, 0, Z0 + H_L / 2))
-h = fillet(h.edges().filter_by(Axis.Z), 0.15)
-h = chamfer(h.edges().group_by(Axis.Z)[0], 0.2)
-h = chamfer(h.edges().group_by(Axis.Z)[-1], 0.15)
+h = fillet(h.edges(), 0.17)
 h = h - Box(1.78, 1.78, H_L - 1.0).translate((0, 0, Z0 + 0.7 + (H_L - 1.0) / 2))       # cavity
 h = h - Cylinder(0.78, 2.0).translate((0, 0, Z1 - 0.6))                                 # wire entry
 h = h - Box(0.74, 0.74, 1.2).translate((0, 0, Z0 + 0.3))                                 # pin exit
-h = h - Box(WIN_W, 1.0, WIN_L).translate((0, H_W / 2 - 0.2, Z0 + WIN_Z + WIN_L / 2))   # latch window (+Y face)
-h = h - Box(1.5, 0.12, 0.22).translate((0, -H_W / 2, Z1 - 2.2))                         # moulded polarity rib groove
-h = h - Box(0.12, 2.8, 0.14).translate((0, 0, Z0 + 9.0)).rotate(Axis.Z, 0)              # parting line ring (cosmetic)
+h = h - Box(WIN_W, 1.0, WIN_L).translate((0, -(H_W / 2 - 0.2), Z0 + WIN_Z + WIN_L / 2))   # latch window (-Y face)
+h = h - Box(1.5, 0.12, 0.22).translate((0, H_W / 2, Z1 - 2.2))                         # moulded polarity rib groove
 
 # pin: square bar with pyramidal tip, 3 mm inside the housing joins the terminal box
 pin = Box(P_W, P_W, P_OUT - TIP + 3.2).translate((0, 0, TIP + (P_OUT - TIP + 3.2) / 2))
@@ -35,11 +32,11 @@ t0 = Z0 + 0.9
 term = Box(1.5, 1.5, 4.8).translate((0, 0, t0 + 2.4))
 term = term - Box(1.2, 1.2, 4.9).translate((0, 0, t0 + 2.4))
 term = term + Box(1.5, 1.5, 0.3).translate((0, 0, t0 + 0.15))
-lance = Box(0.9, 0.12, 2.2).translate((0, 0, 0)).rotate(Axis.X, -14).translate((0, 0.86, Z0 + WIN_Z + WIN_L / 2 + 0.1))
+lance = Box(0.9, 0.12, 2.2).rotate(Axis.X, 14).translate((0, -0.86, Z0 + WIN_Z + WIN_L / 2 + 0.1))
 term = term + lance
 cz = t0 + 4.8
 crimp = Cylinder(0.5, 2.6).translate((0, 0, cz + 1.3)) - Cylinder(0.3, 2.8).translate((0, 0, cz + 1.3))
-term = term + crimp + Box(1.0, 0.3, 0.9).translate((0, -0.45, cz + 0.4))
+term = term + crimp + Box(1.0, 0.3, 0.9).translate((0, 0.45, cz + 0.4))
 ins = Cylinder(0.78, 2.4).translate((0, 0, cz + 2.6 + 1.3)) - Cylinder(WIRE_R, 2.6).translate((0, 0, cz + 2.6 + 1.3))
 ins = ins - Box(0.5, 2.0, 2.6).translate((0, -0.9, cz + 2.6 + 1.3))                    # rolled-over wing gap
 term = term + ins

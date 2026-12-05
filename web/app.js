@@ -942,7 +942,7 @@ async function trackTick() {
     }
     if (r?.seen && stream) {
       lastSeen = r.seen;
-      if (r.scale !== undefined) trackScale = r.scale;
+      if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
       if (r.fresh) spot(r.fresh);
     }

@@ -18,7 +18,7 @@ function median(values) {
   return a[a.length >> 1];
 }
 
-function measure(bmp, part) {
+function measure(bmp, part, { alone = false } = {}) {
   const { data, width: W, height: H } = bmp;
   // Search window: the part's rough box grown 1.8x, at least 12% of the frame width, square in pixels.
   const half = Math.max(0.06, 0.9 * Math.max(part.w || 0, part.h || 0, 0.1)) * W;
@@ -59,25 +59,32 @@ function measure(bmp, part) {
     mask[k] = run === 2 * r + 1 ? 1 : 0;
   }
 
-  // Largest connected blob.
+  // The blob under the hint (the one with the most cells near the window's centre), else the largest one.
   const label = new Int32Array(gw * gh), stack = new Int32Array(gw * gh);
-  let bestN = 0, bestSize = 0;
+  const midX = (part.x * W - x0) / step, midY = (part.y * H - y0) / step, near = Math.max(4, 0.08 * Math.max(gw, gh));
+  let bestN = 0, bestSize = 0, bestNear = 0;
   for (let s = 0, n = 0; s < mask.length; s++) {
     if (!mask[s] || label[s]) continue;
     n++;
-    let top = 0, size = 0;
+    let top = 0, size = 0, close = 0;
     stack[top++] = s; label[s] = n;
     while (top) {
       const c = stack[--top], cx = c % gw;
       size++;
+      if (Math.abs(cx - midX) <= near && Math.abs((c - cx) / gw - midY) <= near) close++;
       if (cx + 1 < gw && mask[c + 1] && !label[c + 1]) { label[c + 1] = n; stack[top++] = c + 1; }
       if (cx > 0 && mask[c - 1] && !label[c - 1]) { label[c - 1] = n; stack[top++] = c - 1; }
       if (c + gw < mask.length && mask[c + gw] && !label[c + gw]) { label[c + gw] = n; stack[top++] = c + gw; }
       if (c >= gw && mask[c - gw] && !label[c - gw]) { label[c - gw] = n; stack[top++] = c - gw; }
     }
-    if (size > bestSize) { bestSize = size; bestN = n; }
+    if (size >= 40 && (close > bestNear || (close === bestNear && size > bestSize))) { bestSize = size; bestN = n; bestNear = close; }
   }
   if (bestSize < 40 || bestSize > 0.7 * gw * gh) return null;
+  // alone: the blob must stand clear of the window's edge (a part with an arm on it runs off the window).
+  if (alone) {
+    for (let gx = r; gx < gw - r; gx++) if (label[r * gw + gx] === bestN || label[(gh - 1 - r) * gw + gx] === bestN) return null;
+    for (let gy = r; gy < gh - r; gy++) if (label[gy * gw + r] === bestN || label[gy * gw + gw - 1 - r] === bestN) return null;
+  }
 
   // The tightest rectangle around the blob's convex hull: exact for boards and cases, whatever is printed on them.
   // The hull only needs the first and last cell of the blob in each row.
@@ -148,6 +155,9 @@ function refine(bmp, seen = []) {
         const d = ((m.angle - p.angle + 540) % 360) - 180;
         m.angle = Math.round((p.angle + (Math.abs(d) < 3 ? 0 : 0.3 * d)) * 10) / 10;
       }
+      // Hold still: pixel noise on a part nobody is touching must not make the twin shiver.
+      const turn = Number.isFinite(p.angle) ? Math.abs(((m.angle - p.angle + 540) % 360) - 180) : 99;
+      if (p.measured && gap(m, p) < 0.0016 && turn < 1.5) { m.x = p.x; m.y = p.y; m.angle = p.angle; m.w = p.w; m.h = p.h; }
     }
     return m;
   });
@@ -162,8 +172,111 @@ function refine(bmp, seen = []) {
     // Not found this time: the pose is the last known one; lost counts the ticks since it was last measured.
     return p.measured === undefined ? p : { ...p, measured: false, lost: (p.lost || 0) + 1 };
   });
+  // A part that has been lost for half a second was probably picked up and put down somewhere else: look for it.
+  if (out.some((p) => p.measured === false && p.lost >= 8 && p.lost % 8 === 0)) {
+    try { recover(bmp, out); } catch { /* keep the last poses */ }
+  }
   const ref = out.find((p) => p.measured && KNOWN_MM[p.id]);
   return ref ? { seen: out, scale: { mmPerFrameWidth: Math.round(KNOWN_MM[ref.id] / ref.w), from: ref.id } } : { seen: out };
+}
+
+// Coarse picture of the bench shared by recover() and watcher(): one sample per cell, COARSE cells across.
+const COARSE = 160;
+function coarse({ data, width: W, height: H }) {
+  const gw = COARSE, gh = Math.max(8, Math.round(COARSE * H / W)), g = new Uint8Array(gw * gh * 3);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const i = (Math.min(H - 1, Math.floor((gy + 0.5) * H / gh)) * W + Math.min(W - 1, Math.floor((gx + 0.5) * W / gw))) * 4;
+    const k = (gy * gw + gx) * 3;
+    g[k] = data[i]; g[k + 1] = data[i + 1]; g[k + 2] = data[i + 2];
+  }
+  return { g, gw, gh };
+}
+const far = (g, k, c) => Math.abs(g[k] - c[0]) + Math.abs(g[k + 1] - c[1]) + Math.abs(g[k + 2] - c[2]) > 75;
+// Cells covered by the parts being tracked right now (each part's own rectangle, a little grown).
+function covered(seen, gw, gh) {
+  const known = new Uint8Array(gw * gh);
+  for (const p of Array.isArray(seen) ? seen : []) {
+    if (p.measured === false || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    const long = Math.max(0.03, p.w || 0.06) * gw, short = Math.max(0.03, p.h || p.w || 0.06) * gw;
+    const t = ((Number.isFinite(p.angle) ? p.angle : 0) * Math.PI) / 180, ux = Math.sin(t), uy = -Math.cos(t);
+    const cx = p.x * gw, cy = p.y * gh, rad = Math.ceil(0.75 * Math.hypot(long, short));
+    for (let gy = Math.max(0, Math.floor(cy - rad)); gy <= Math.min(gh - 1, Math.ceil(cy + rad)); gy++)
+      for (let gx = Math.max(0, Math.floor(cx - rad)); gx <= Math.min(gw - 1, Math.ceil(cx + rad)); gx++) {
+        const dx = gx + 0.5 - cx, dy = gy + 0.5 - cy;
+        if (Math.abs(dx * ux + dy * uy) <= 0.62 * long + 1 && Math.abs(-dx * uy + dy * ux) <= 0.62 * short + 1) known[gy * gw + gx] = 1;
+      }
+  }
+  return known;
+}
+// Connected patches of set cells: [{ size, free (cells not in `known`), x0, x1, y0, y1, edge, id }], labels in `label`.
+function patches(mask, known, gw, gh, label) {
+  const n = gw * gh, stack = new Int32Array(n), out = [];
+  for (let s = 0, id = 0; s < n; s++) {
+    if (!mask[s] || label[s]) continue;
+    id++;
+    const b = { id, size: 0, free: 0, x0: gw, x1: -1, y0: gh, y1: -1, edge: false };
+    let top = 0;
+    stack[top++] = s; label[s] = id;
+    while (top) {
+      const c = stack[--top], cx = c % gw, cy = (c - cx) / gw;
+      b.size++; if (!known[c]) b.free++;
+      if (cx < b.x0) b.x0 = cx; if (cx > b.x1) b.x1 = cx; if (cy < b.y0) b.y0 = cy; if (cy > b.y1) b.y1 = cy;
+      if (cx === 0 || cy === 0 || cx === gw - 1 || cy === gh - 1) b.edge = true;
+      if (cx + 1 < gw && mask[c + 1] && !label[c + 1]) { label[c + 1] = id; stack[top++] = c + 1; }
+      if (cx > 0 && mask[c - 1] && !label[c - 1]) { label[c - 1] = id; stack[top++] = c - 1; }
+      if (cy + 1 < gh && mask[c + gw] && !label[c + gw]) { label[c + gw] = id; stack[top++] = c + gw; }
+      if (cy > 0 && mask[c - gw] && !label[c - gw]) { label[c - gw] = id; stack[top++] = c - gw; }
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+// recover(bmp, seen): finds lost parts again anywhere on the bench, by outline. Everything that stands out from
+// the bench around it, is not a tracked part and does not reach the frame edge is a candidate; a lost part takes the candidate whose
+// measured long and short side match its own. Changes `seen` in place.
+function recover(bmp, seen) {
+  const { g, gw, gh } = coarse(bmp), n = gw * gh;
+  // A cell is "something" when it differs from the bench around it (the median colour of a wide neighbourhood,
+  // worked out on every fourth cell), so an unevenly lit bench or a desk of any colour still works.
+  const L = 4, lw = Math.ceil(gw / L) + 1, lh = Math.ceil(gh / L) + 1, local = new Uint8Array(lw * lh * 3);
+  for (let ly = 0; ly < lh; ly++) for (let lx = 0; lx < lw; lx++) {
+    const ch = [[], [], []];
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = (lx + dx) * L, y = (ly + dy) * L;
+      if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
+      const k = (y * gw + x) * 3;
+      ch[0].push(g[k]); ch[1].push(g[k + 1]); ch[2].push(g[k + 2]);
+    }
+    for (let k = 0; k < 3; k++) local[(ly * lw + lx) * 3 + k] = median(ch[k]);
+  }
+  const mask = new Uint8Array(n);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const k = (Math.round(y / L) * lw + Math.round(x / L)) * 3;
+    if (far(g, (y * gw + x) * 3, [local[k], local[k + 1], local[k + 2]])) mask[y * gw + x] = 1;
+  }
+  const known = covered(seen, gw, gh);
+  const spots = patches(mask, known, gw, gh, new Int32Array(n))
+    .filter((b) => !b.edge && b.size >= 6 && b.free >= 0.5 * b.size && b.x1 - b.x0 < 0.3 * gw && b.y1 - b.y0 < 0.3 * gw);
+  const pairs = [];
+  for (const b of spots.slice(0, 24)) {
+    const box = { x: (b.x0 + b.x1 + 1) / 2 / gw, y: (b.y0 + b.y1 + 1) / 2 / gh, w: (b.x1 - b.x0 + 1) / gw, h: (b.y1 - b.y0 + 1) / gw };
+    seen.forEach((p, i) => {
+      if (p.measured !== false || !p.w || !p.h) return;
+      const m = measure(bmp, { x: box.x, y: box.y, w: p.w, h: p.h, angle: p.angle }, { alone: true });
+      if (!m) return;
+      const fit = Math.max(m.w / p.w, p.w / m.w, m.h / p.h, p.h / m.h);
+      if (fit <= 1.25) pairs.push({ fit, i, m, b });
+    });
+  }
+  pairs.sort((p, q) => p.fit - q.fit);
+  const usedPart = new Set(), usedSpot = new Set();
+  for (const { i, m, b } of pairs) {
+    if (usedPart.has(i) || usedSpot.has(b.id)) continue;
+    usedPart.add(i); usedSpot.add(b.id);
+    const { lost, ...rest } = seen[i];
+    seen[i] = { ...rest, ...m };
+  }
 }
 
 // watcher(): spots a new thing put on the bench after the inventory, with no AI. It keeps a coarse picture of the
@@ -171,22 +284,12 @@ function refine(bmp, seen = []) {
 // frame edge) and is a real object rather than the bare spot a part was moved away from.
 //   step(bmp, seen) -> null, or { x, y, w, h } once that patch has sat still for `still` ticks (x, y centre as 0..1
 //   of the frame; w, h as fractions of the frame WIDTH). Each new thing is reported once.
-const WATCH_W = 160;
 function watcher({ still = 12 } = {}) {
   let ref = null, gw = 0, gh = 0, pending = null, flood = 0;
-  const sample = ({ data, width: W, height: H }) => {
-    const g = new Uint8Array(gw * gh * 3);
-    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-      const i = (Math.min(H - 1, Math.floor((gy + 0.5) * H / gh)) * W + Math.min(W - 1, Math.floor((gx + 0.5) * W / gw))) * 4;
-      const k = (gy * gw + gx) * 3;
-      g[k] = data[i]; g[k + 1] = data[i + 1]; g[k + 2] = data[i + 2];
-    }
-    return g;
-  };
-  const far = (g, k, c) => Math.abs(g[k] - c[0]) + Math.abs(g[k + 1] - c[1]) + Math.abs(g[k + 2] - c[2]) > 75;
+  const sample = (bmp) => coarse(bmp).g;
   function step(bmp, seen = []) {
     if (!bmp || !bmp.data || !bmp.width || !bmp.height) return null;
-    const w = WATCH_W, h = Math.max(8, Math.round(WATCH_W * bmp.height / bmp.width));
+    const w = COARSE, h = Math.max(8, Math.round(COARSE * bmp.height / bmp.width));
     if (!ref || w !== gw || h !== gh) { gw = w; gh = h; ref = sample(bmp); pending = null; return null; }
     const now = sample(bmp), n = gw * gh;
     // Cells that changed since the reference picture.
@@ -196,37 +299,13 @@ function watcher({ still = 12 } = {}) {
     // The light changed or the camera moved: after a while, take a new reference picture.
     if (count > 0.3 * n) { if (++flood > 3 * still) { ref = now; flood = 0; } pending = null; return null; }
     flood = 0;
-    // Known parts (and their leads) are the tracker's business, not news.
-    const known = new Uint8Array(n);
-    for (const p of Array.isArray(seen) ? seen : []) {
-      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-      const rad = Math.max(0.04, 0.8 * Math.max(p.w || 0, p.h || 0)) * gw, cx = p.x * gw, cy = p.y * gh;
-      for (let gy = Math.max(0, Math.floor(cy - rad)); gy <= Math.min(gh - 1, Math.ceil(cy + rad)); gy++)
-        for (let gx = Math.max(0, Math.floor(cx - rad)); gx <= Math.min(gw - 1, Math.ceil(cx + rad)); gx++)
-          if (Math.hypot(gx + 0.5 - cx, gy + 0.5 - cy) <= rad) known[gy * gw + gx] = 1;
-    }
-    // Connected patches of change.
-    const label = new Int32Array(n), stack = new Int32Array(n);
+    // Tracked parts are the tracker's business, not news.
+    const known = covered(seen, gw, gh), label = new Int32Array(n);
     let best = null;
-    for (let s = 0, id = 0; s < n; s++) {
-      if (!changed[s] || label[s]) continue;
-      id++;
-      let top = 0, size = 0, fresh = 0, x0 = gw, x1 = -1, y0 = gh, y1 = -1, edge = false;
-      stack[top++] = s; label[s] = id;
-      while (top) {
-        const c = stack[--top], cx = c % gw, cy = (c - cx) / gw;
-        size++; if (!known[c]) fresh++;
-        if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
-        if (cx === 0 || cy === 0 || cx === gw - 1 || cy === gh - 1) edge = true;
-        if (cx + 1 < gw && changed[c + 1] && !label[c + 1]) { label[c + 1] = id; stack[top++] = c + 1; }
-        if (cx > 0 && changed[c - 1] && !label[c - 1]) { label[c - 1] = id; stack[top++] = c - 1; }
-        if (cy + 1 < gh && changed[c + gw] && !label[c + gw]) { label[c + gw] = id; stack[top++] = c + gw; }
-        if (cy > 0 && changed[c - gw] && !label[c - gw]) { label[c - gw] = id; stack[top++] = c - gw; }
-      }
-      if (size < 6) continue;
-      if (edge) continue;                                        // an arm reaching in (or the maker at the edge)
-      if (fresh < 6 || fresh < 0.5 * size) continue;             // a known part that moved a little
-      if (!best || fresh > best.fresh) best = { id, fresh, x0, x1, y0, y1 };
+    for (const b of patches(changed, known, gw, gh, label)) {
+      if (b.size < 6 || b.edge) continue;                        // an arm reaching in (or the maker at the edge)
+      if (b.free < 6 || b.free < 0.5 * b.size) continue;         // a tracked part that moved a little
+      if (!best || b.free > best.free) best = b;
     }
     if (!best) { pending = null; return null; }
     // Is something really there, or is this the bare bench where a part used to be? Compare the patch with the
@@ -257,5 +336,5 @@ function watcher({ still = 12 } = {}) {
 }
 
 // Node (main process, tests) and a web worker (web/track-worker.js loads this file with importScripts) both use it.
-if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, _internal: { measure } };
+if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, _internal: { measure, recover } };
 else if (typeof self !== 'undefined') self.bobPose = { refine, watcher };

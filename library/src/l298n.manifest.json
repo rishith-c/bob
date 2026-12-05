@@ -1,0 +1,88 @@
+{
+ "id": "l298n",
+ "name": "L298N dual H-bridge motor driver module",
+ "category": "motor-driver",
+ "dims_mm": [
+  43,
+  28.4,
+  43
+ ],
+ "file": "parts/l298n.glb",
+ "bytes": 4612740,
+ "source_url": "Assembled by library/src/build_l298n.py: KiCad official 3D models (https://gitlab.com/kicad/libraries/kicad-packages3D, local KiCad install: CP_Radial_D8.0mm_P3.50mm (z scaled to 12 mm), D_SMA, TO-252-2, LED/R/C 0805, PinHeader 1x06/1x02/1x01) placed by library/src/l298n_layout.py; PCB, Multiwatt15 package, heat sink, M3 screw/nut, KF301-style terminals, jumper caps and solder (l298n_custom.py) and all textures (l298n_tex.py) are original. No L298N/Multiwatt15 model on step.parts or in the installed KiCad library.",
+ "license": "KiCad 3D models: CC-BY-SA 4.0 with the KiCad library exception; custom geometry, textures and build scripts: original, same license as this repo. Part names (L298N, 78M05) appear only as plain marking/silkscreen text.",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "tris": 74379,
+ "anchors_note": "Screw terminals 12V GND 5V (front edge, left to right), OUT1 OUT2 (left edge, back to front), OUT3 OUT4 (right edge, front to back): centre of the wire-entry opening on the terminal face, 3.6 mm above the board; the wire goes in along -Z (power), -X (OUT1/2), +X (OUT3/4). Header ENA IN1..IN4 ENB: male pin tips 8.54 mm above the board (ENA/ENB sit under their jumper caps to the 5 V pins behind them).",
+ "anchors": {
+  "12V": [
+   -0.013,
+   0.007,
+   0.0214
+  ],
+  "GND": [
+   -0.008,
+   0.007,
+   0.0214
+  ],
+  "5V": [
+   -0.003,
+   0.007,
+   0.0214
+  ],
+  "OUT1": [
+   -0.0214,
+   0.007,
+   -0.006
+  ],
+  "OUT2": [
+   -0.0214,
+   0.007,
+   -0.001
+  ],
+  "OUT3": [
+   0.0214,
+   0.007,
+   -0.001
+  ],
+  "OUT4": [
+   0.0214,
+   0.007,
+   -0.006
+  ],
+  "ENA": [
+   0.0021,
+   0.01194,
+   0.0175
+  ],
+  "IN1": [
+   0.00464,
+   0.01194,
+   0.0175
+  ],
+  "IN2": [
+   0.00718,
+   0.01194,
+   0.0175
+  ],
+  "IN3": [
+   0.00972,
+   0.01194,
+   0.0175
+  ],
+  "IN4": [
+   0.01226,
+   0.01194,
+   0.0175
+  ],
+  "ENB": [
+   0.0148,
+   0.01194,
+   0.0175
+  ]
+ },
+ "board_top_y_m": 0.0034,
+ "thumb": "thumbs/l298n.png"
+}

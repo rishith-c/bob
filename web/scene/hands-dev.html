@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bob hands: dev</title>
+<style>
+  html,body{margin:0;height:100%;font:13px -apple-system,system-ui,sans-serif;background:#1b1b1b;color:#eee;overflow:hidden}
+  #bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+  button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(30,30,30,.86);color:#eee}
+  button.on{background:#eee;color:#111}
+  #log{position:fixed;top:10px;left:12px;z-index:2;opacity:.7}
+</style>
+</head>
+<body>
+<div id="log">loading</div>
+<div id="bar"></div>
+<script type="module">
+// Dev bench for hands.js: a lit bench with stand-in parts and a button per action. Stand-ins are for testing only.
+import * as THREE from '../vendor/three/three.module.js';
+// ?virtual=1: a virtual clock (performance.now + setTimeout) stepped by window.step(ms), for exact mid-action stills
+const VIRTUAL = new URLSearchParams(location.search).get('virtual') === '1';
+let vt = 0; const timers = new Map(); let tid = 1; const realTimeout = window.setTimeout.bind(window);
+if (VIRTUAL) {
+  performance.now = () => vt;
+  window.setTimeout = (fn, ms = 0) => { const id = tid++; timers.set(id, { at: vt + ms, fn }); return id; };
+  window.clearTimeout = (id) => timers.delete(id);
+}
+const mc = new MessageChannel(), waiting = []; mc.port1.onmessage = () => waiting.shift()?.();
+const tick = () => new Promise((r) => { waiting.push(r); mc.port2.postMessage(0); }); // not subject to timer throttling
+import { HDRLoader } from '../vendor/three/addons/loaders/HDRLoader.js';
+import { RoundedBoxGeometry } from '../vendor/three/addons/geometries/RoundedBoxGeometry.js';
+import { createHands } from './hands.js';
+
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1b1b1b);
+const camera = new THREE.PerspectiveCamera(28, innerWidth / innerHeight, 0.01, 10);
+const shots = {
+  wide: [new THREE.Vector3(0.05, 0.42, 0.62), new THREE.Vector3(0, 0.02, 0)],
+  close: [new THREE.Vector3(0.1, 0.22, 0.3), new THREE.Vector3(0.0, 0.02, -0.01)],
+  side: [new THREE.Vector3(0.42, 0.12, 0.05), new THREE.Vector3(0, 0.03, 0)],
+  top: [new THREE.Vector3(0.0, 0.7, 0.05), new THREE.Vector3(0, 0, 0)],
+};
+function shot(n) { const [p, t] = shots[n]; camera.position.copy(p); camera.lookAt(t); }
+shot(q.get('shot') || 'wide');
+
+// light: one warm key lamp with soft shadows, the studio HDRI for fill
+const lamp = new THREE.SpotLight(0xffc68f, 3.2, 2.2, 0.5, 0.75, 2);
+lamp.position.set(-0.12, 0.62, 0.05); lamp.target.position.set(0, 0, 0);
+lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.bias = -0.0001; lamp.shadow.normalBias = 0.0008; lamp.shadow.radius = 4;
+Object.assign(lamp.shadow.camera, { near: 0.2, far: 1.6 });
+scene.add(lamp, lamp.target);
+const fill = new THREE.DirectionalLight(0x9fb4d8, 0.35); fill.position.set(-0.8, 0.5, -0.6); scene.add(fill);
+scene.environmentIntensity = 0.35;
+new HDRLoader().load('./assets/studio_small_09_1k.hdr', (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr; });
+
+// bench: oak top + cutting mat
+const tl = new THREE.TextureLoader();
+const tex = (u, srgb) => { const t = tl.load(u); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 2); t.anisotropy = 8; return t; };
+const desk = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.038, 0.8), new THREE.MeshPhysicalMaterial({ map: tex('./assets/oak_veneer_01_diffuse_2k.jpg', true), roughnessMap: tex('./assets/oak_veneer_01_rough_2k.jpg'), normalMap: tex('./assets/oak_veneer_01_nor_gl_2k.jpg') }));
+desk.position.set(0, -0.0021 - 0.019, 0.1); desk.receiveShadow = true; scene.add(desk);
+const mat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.002, 0.32), new THREE.MeshPhysicalMaterial({ color: 0x24392f, roughness: 0.95 }));
+mat.position.y = -0.001; mat.receiveShadow = true; scene.add(mat);
+
+// stand-ins: an 85 x 56 mm board with a 2x20 header, a jumper, an M2.5 screw
+const std = (c, r = 0.5, m = 0) => new THREE.MeshPhysicalMaterial({ color: c, roughness: r, metalness: m });
+const board = new THREE.Group(); board.name = 'board';
+const pcb = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.0014, 0.056, 2, 0.0006), std(0x1d6b3a, 0.45)); pcb.position.y = 0.0007; board.add(pcb);
+const header = new THREE.Mesh(new THREE.BoxGeometry(0.051, 0.0025, 0.005), std(0x111111, 0.6)); header.position.set(-0.003, 0.0014 + 0.00125, -0.024); board.add(header);
+for (let i = 0; i < 40; i++) { const pin = new THREE.Mesh(new THREE.BoxGeometry(0.00064, 0.006, 0.00064), std(0xd8b36a, 0.25, 1)); pin.position.set(-0.003 - 0.0241 + 0.00254 * (i >> 1), 0.0014 + 0.003 + 0.0025, -0.024 + ((i & 1) ? 0.00127 : -0.00127)); board.add(pin); }
+const usb = new THREE.Mesh(new THREE.BoxGeometry(0.017, 0.013, 0.021), std(0xc8c8c8, 0.3, 1)); usb.position.set(0.034, 0.0014 + 0.0065, 0.012); board.add(usb);
+board.traverse((m) => { m.castShadow = m.receiveShadow = true; });
+board.position.set(-0.02, 0, -0.02); scene.add(board);
+const jumper = new THREE.Group(); jumper.name = 'jumper';
+const housing = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.014, 0.0025), std(0x151515, 0.55)); housing.position.y = 0.007; jumper.add(housing);
+const wire = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.014, 0), new THREE.Vector3(0, 0.022, 0.006), new THREE.Vector3(0.004, 0.012, 0.03), new THREE.Vector3(0.01, 0.001, 0.07)]), 40, 0.0006, 8), std(0xc0392b, 0.4));
+jumper.add(wire); jumper.traverse((m) => { m.castShadow = m.receiveShadow = true; });
+jumper.position.set(0.09, 0, 0.07); scene.add(jumper);
+const screw = new THREE.Group(); screw.name = 'screw';
+const head = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.0018, 24), std(0xb8b8b8, 0.3, 1)); head.position.y = 0.0009; screw.add(head);
+const slot = new THREE.Mesh(new THREE.BoxGeometry(0.0044, 0.0006, 0.0006), std(0x333333, 0.5, 1)); slot.position.y = 0.0018; screw.add(slot);
+screw.traverse((m) => { m.castShadow = true; }); screw.position.set(0.016, 0.0014, 0.0045); scene.add(screw);
+
+const hands = createHands(scene);
+const pin = (i) => new THREE.Vector3(board.position.x - 0.003 - 0.0241 + 0.00254 * (i >> 1), 0.0014 + 0.003 + 0.0025 + 0.003, board.position.z - 0.024 + ((i & 1) ? 0.00127 : -0.00127));
+const home = { board: board.position.clone(), jumper: jumper.position.clone(), screw: screw.position.clone() };
+function reset() { board.position.copy(home.board); board.quaternion.identity(); jumper.position.copy(home.jumper); jumper.quaternion.identity(); screw.position.copy(home.screw); screw.quaternion.identity(); }
+const housingAt = () => housing.getWorldPosition(new THREE.Vector3());
+const box = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+const ACTIONS = {
+  place: () => { const from = box(board); return { object: board, from, target: from.clone().add(new THREE.Vector3(0.05, 0, 0.06)) }; },
+  pick: () => ({ object: jumper, from: housingAt(), target: housingAt() }),
+  plug: () => { const t = pin(15); return { object: jumper, from: housingAt(), target: new THREE.Vector3(t.x, 0.0014 + 0.0025 + 0.007, t.z) }; }, // housing rests on the header
+  attach: () => { const from = box(board); return { object: board, from, target: from.clone().add(new THREE.Vector3(-0.04, 0, 0.03)) }; },
+  screw: () => ({ object: screw, target: box(screw) }),
+  flip: () => { const c = box(board); return { object: board, from: c, target: c.clone() }; },
+  point: () => ({ target: pin(15) }),
+};
+const log = document.getElementById('log'), bar = document.getElementById('bar');
+window.run = async (a, extra = {}) => { const o = ACTIONS[a](); log.textContent = a; const t0 = performance.now(); await hands.play(a, { ...o, ...extra }); log.textContent = `${a} done in ${((performance.now() - t0) / 1000).toFixed(2)} s`; return true; };
+window.reset = reset; window.housing = housing; window.THREE = THREE; window.shot = shot; window.hands = hands; window.scene = scene;
+for (const a of Object.keys(ACTIONS)) { const b = document.createElement('button'); b.textContent = a; b.onclick = () => run(a); bar.append(b); }
+for (const n of Object.keys(shots)) { const b = document.createElement('button'); b.textContent = `cam: ${n}`; b.onclick = () => shot(n); bar.append(b); }
+const rb = document.createElement('button'); rb.textContent = 'reset parts'; rb.onclick = reset; bar.append(rb);
+const lb = document.createElement('button'); lb.textContent = 'left hand'; lb.onclick = () => { lb.classList.toggle('on'); window.side = lb.classList.contains('on') ? 'left' : 'right'; }; bar.append(lb);
+const _run = window.run; window.run = (a, extra = {}) => _run(a, { side: window.side || 'right', ...extra });
+
+// perf: time spent in hands.update per frame
+const perf = []; window.perfStats = () => { const s = perf.slice().sort((a, b) => a - b); return { n: s.length, avg: s.reduce((a, b) => a + b, 0) / s.length, p95: s[Math.floor(s.length * 0.95)], max: s[s.length - 1] }; };
+let last = performance.now();
+window.step = async (ms) => { // advance the virtual clock in 1/60 s frames, landing promises between frames
+  for (let left = ms; left > 0; left -= 1000 / 60) {
+    vt += Math.min(left, 1000 / 60);
+    for (const [id, t] of [...timers]) if (t.at <= vt) { timers.delete(id); t.fn(); }
+    await tick(); hands.update(1 / 60); await tick();
+  }
+  hands.update(0);
+  if (window.follow) { // orbit camera on the grip point: [azimuth, elevation (rad), distance (m)]
+    const root = ['bob-hand-right', 'bob-hand-left'].map((n) => scene.getObjectByName(n)).find((r) => r && r.visible);
+    if (root) { const [az, el, d] = window.follow, g = root.getObjectByName('grip').getWorldPosition(new THREE.Vector3()); camera.position.set(g.x + d * Math.cos(el) * Math.sin(az), g.y + d * Math.sin(el), g.z + d * Math.cos(el) * Math.cos(az)); camera.lookAt(g); }
+  }
+  if (window.markers) { // dev: pads red, tip nubs blue, palm yellow
+    if (!window._mk) { window._mk = Array.from({ length: 11 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0008), new THREE.MeshBasicMaterial({ color: i < 5 ? 0xff0000 : i < 10 ? 0x0066ff : 0xffff00, depthTest: false, transparent: true })); m.renderOrder = 99; scene.add(m); return m; }); }
+    const f = hands._features(); window._mk.forEach((m, i) => { m.visible = !!f[i]; if (f[i]) m.position.copy(f[i]); });
+  }
+  renderer.render(scene, camera); return vt;
+};
+window.measure = () => { // world-space checks on the visible hand
+  const root = ['bob-hand-right', 'bob-hand-left'].map((n) => scene.getObjectByName(n)).find((r) => r && r.visible); if (!root) return null;
+  const P = (n) => root.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+  const tips = ['thumb-tip', 'index-finger-tip', 'middle-finger-tip', 'ring-finger-tip', 'pinky-finger-tip'].map(P);
+  return { wristToMiddleTip: +P('wrist').distanceTo(tips[2]).toFixed(4), tipY: tips.map((t) => +t.y.toFixed(4)), thumbIndex: +tips[0].distanceTo(tips[1]).toFixed(4) };
+};
+if (!VIRTUAL) renderer.setAnimationLoop(() => {
+  const t = performance.now(), dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const c0 = performance.now(); const busy = hands.update(dt); const c1 = performance.now() - c0; if (busy) { perf.push(c1); if (perf.length > 5000) perf.shift(); }
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+hands.ready.then(() => { log.textContent = 'ready'; window.handsReady = true; }, (e) => { log.textContent = 'error: ' + e.message; console.error(e); });
+</script>
+</body>
+</html>

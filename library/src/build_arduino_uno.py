@@ -11,7 +11,7 @@ import make_glb as M, textures as T, uno_layout as L
 CD, TD, OUT = sys.argv[1:4]
 J = lambda p, q=90: M.img_bytes(Image.open(os.path.join(TD, p)), 'JPEG', q)
 nP, oP = T.plastic(512, 0.3, 0.05, 0.8); nB, oB = T.brushed(512, 0.22, 0.05, 1.2)
-nP, oP, nB, oB = (M.img_bytes(i, 'PNG') for i in (nP, oP, nB, oB))
+nP, oP, nB, oB = (M.img_bytes(i.resize((256, 256), Image.LANCZOS), 'JPEG', 90) for i in (nP, oP, nB, oB))
 nrm = M.img_bytes(Image.open(os.path.join(TD, 'uno_normal.png')), 'JPEG', 93)
 orm = M.img_bytes(Image.open(os.path.join(TD, 'uno_orm.png')), 'JPEG', 92)
 mats = {
@@ -55,6 +55,8 @@ def top_split(P, N, F, ztop, eps=0.06):
 
 prims = []   # (mat, P board mm, N, F, uv)
 def add(mat, P, N, F, uv=None, tx=0, ty=0, tz=0, rot=0):
+    zt = P[F][:, :, 2] + tz       # hidden: wholly inside the 1.6 mm board slab (pins and tails in their holes)
+    F = F[~((zt > -1.58) & (zt < -0.02)).all(1)]
     if len(F) == 0: return
     used, inv = np.unique(F.reshape(-1), return_inverse=True)
     P, N = P[used], N[used]; F = inv.reshape(-1, 3).astype(np.uint32)
@@ -69,7 +71,7 @@ def groups(k):
         cache[k] = M.load_cache(os.path.join(CD, k))
         for g in cache[k]:
             d = np.linalg.norm(g['P'].max(0) - g['P'].min(0))
-            cell = 0.03 if k == 'dip28sock' else min(max(d / 500, 0.008), 0.03)
+            cell = 0.07 if k == 'dip28sock' else min(max(d / 300, 0.012), 0.05)
             g['P'], g['N'], g['F'] = M.cluster(g['P'], g['N'], g['F'], cell, 4)
     return cache[k]
 
@@ -120,6 +122,7 @@ for g in M.load_cache(os.path.join(CD, 'custom')):
         add('pcb_top', P, N, F[top], M.rect_uv(P, (0, 0, 68.58, 53.34)))
         add('pcb_bottom', P, N, F[bot]); add('gold', P, N, F[plated]); add('pcb_edge', P, N, F[side & ~plated])
     else:
+        if lab == 'solder': P, N, F = M.cluster(P, N, F, 0.09, 3)
         add({'hdr_body': 'hdr_black', 'hdr_contact': 'gold', 'solder': 'solder'}[lab], P, N, F)
 for g in M.load_cache(os.path.join(CD, 'usb')):
     lab = g['path'][-1]
@@ -129,8 +132,8 @@ frame = M.Frame([{'P': p[1]} for p in prims])
 st = M.write_glb(OUT, prims, mats, frame, 'arduino-uno')
 names = {}
 for i in range(14): names[f'D{i}'] = (63.5 - 2.54 * i, 50.8) if i < 8 else (41.656 - 2.54 * (i - 8), 50.8)
-names['GND'] = (26.416, 50.8); names['AREF'] = (23.876, 50.8)
-for nm, i in zip(['IOREF', 'RESET', '3V3', '5V', 'GND1', 'GND2', 'VIN'], range(1, 8)): names[nm] = (27.94 + 2.54 * i, 2.54)
+names['AREF'] = (23.876, 50.8); names['GND_TOP'] = (26.416, 50.8)      # extras (digital-header row)
+for nm, i in zip(['NC', 'IOREF', 'RESET', '3.3V', '5V', 'GND', 'GND_PWR2', 'VIN'], range(8)): names[nm] = (27.94 + 2.54 * i, 2.54)
 for i in range(6): names[f'A{i}'] = (50.8 + 2.54 * i, 2.54)
 st['anchors'] = {k: [round(v, 6) for v in frame([[x, y, 8.5]])[0].tolist()] for k, (x, y) in names.items()}
 st['dims_mm'] = frame.size_mm

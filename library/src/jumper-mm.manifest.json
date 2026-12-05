@@ -1,0 +1,37 @@
+{
+ "id": "jumper-mm",
+ "name": "Dupont male jumper end (2.54 mm, 26 AWG red)",
+ "category": "wiring",
+ "dims_mm": [
+  19.56,
+  56.47,
+  2.54
+ ],
+ "file": "parts/jumper-mm.glb",
+ "bytes": 1721064,
+ "source_url": "build123d model library/src/jumper_mm.py (developed from library/src/dupont_male.py) to common Dupont 2.54 mm datasheet dimensions; built by library/src/build_jumper_mm.py",
+ "license": "original model, same license as this repo",
+ "frame": "bob",
+ "tris": 26474,
+ "anchors": {
+  "tip": [
+   -0.00851,
+   0,
+   0
+  ],
+  "wire": [
+   0.009515,
+   0.056016,
+   0
+  ],
+  "axis": [
+   0,
+   1,
+   0
+  ]
+ },
+ "anchors_note": "tip = pin tip; wire = centre of the cut wire end (copper core face); axis (extra) = unit vector from the tip into the housing",
+ "thumb": "thumbs/jumper-mm.png",
+ "units": "m",
+ "version": 2
+}

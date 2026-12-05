@@ -114,11 +114,16 @@ def write_glb(path, prims, mats, frame, name='part', extras=None):
         textured = any(k in spec for k in ('base', 'orm', 'normal')) or spec.get('uv')
         prs = []
         step = max(1, int(len(F) * 60000 / max(len(P), 1) * 0.9)) if len(P) > 65535 else len(F)
-        for c0 in range(0, len(F), step):
-            Fc = F[c0:c0 + step]
-            used, inv = np.unique(Fc.reshape(-1), return_inverse=True)
-            if len(used) > 65535:
-                raise RuntimeError('chunk too big')
+        chunks, c0 = [], 0
+        while c0 < len(F):   # shrink the chunk until it references < 65536 vertices (index order can be scattered)
+            st_ = step
+            while True:
+                Fc = F[c0:c0 + st_]
+                used, inv = np.unique(Fc.reshape(-1), return_inverse=True)
+                if len(used) <= 65535: break
+                st_ = max(1, st_ // 2)
+            chunks.append((Fc, used, inv)); c0 += st_
+        for Fc, used, inv in chunks:
             Pq = np.zeros((len(used), 4), np.int16); Pq[:, :3] = np.round((P[used] - cen) / s * 32767)
             Nq = np.zeros((len(used), 4), np.int8); Nq[:, :3] = np.round(N[used] * 127)
             a_p = {'bufferView': view(Pq.tobytes(), 34962), 'componentType': 5122, 'normalized': True, 'count': len(used), 'type': 'VEC3',

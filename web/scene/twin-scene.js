@@ -1,9 +1,10 @@
 // Bob's digital twin: an always-on, photoreal workbench behind the app.
-// API: createTwinScene(container, { theme }) -> { ready, setPhase, showCapture, flyIn, placeParts, loadModel,
-//      playStep, setTheme, resize, dispose }. Events on container: 'twin:seat' { part }.
-// Technique (after publu/blackjack-bot tabletop): ACES on a half-float MSAA target, half-res GTAO, mild vignette
-// and grain, PCF shadows redrawn only when something moves, an eye/aim camera that eases between shots and breathes.
-// When a shot holds, a progressive path tracer takes over and converges to a still.
+// API: createTwinScene(container, { theme }) -> { ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep,
+//      focus, tour, setTheme, resize, dispose, available, phase, debug }. Events on container: 'twin:seat', 'twin:pending',
+//      'twin:library'. Parts are only the HD models in library/manifest.json, placed at the camera's measured poses in
+//      real millimetres; placeParts(seen, { live: true }) springs them to new poses as the maker moves them.
+// Look: one warm lamp at dusk, ACES on a half-float MSAA target, mild vignette, one PCF shadow redrawn only when a part
+// moves, tight contact shadows. Frames are drawn only while something moves (pixel ratio 1.5, 60 fps target).
 import * as THREE from '../vendor/three/three.module.js';
 import { HDRLoader } from '../vendor/three/addons/loaders/HDRLoader.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
@@ -19,6 +20,7 @@ const ease = {
   smooth: (t) => t * t * t * (t * (t * 6 - 15) + 10),
 };
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 
 // Linear clear colour whose ACES-filmic output equals the sRGB target (neutral greys only).
@@ -99,6 +101,10 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     scene.traverse((o) => { if (o.isMesh && !o.material.transparent && !Array.isArray(o.material)) {
       let c = clones.get(o.material); if (!c) { c = o.material.clone(); c.transparent = true; clones.set(o.material, c); }
       const g = new THREE.Mesh(o.geometry, c); g.matrixAutoUpdate = false; g.matrix.copy(o.matrixWorld); g.receiveShadow = o.receiveShadow; g.frustumCulled = false; ghosts.add(g); } });
+    { // footprint outline and label programs, so a part with no model never compiles mid-move
+      const t = new THREE.CanvasTexture(document.createElement('canvas')); t.colorSpace = THREE.SRGBColorSpace;
+      for (const m of [new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 })]) ghosts.add(new THREE.Mesh(new THREE.PlaneGeometry(0.001, 0.001), m));
+    }
     scene.add(ghosts);
     const all = compileFor(scene);
     scene.remove(ghosts); hidden.forEach((o) => (o.visible = false));
@@ -132,12 +138,83 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   function restPose(o, k) { // resting on the mat at k.at, oriented per k
     const q = quatFrom(k), save = { p: o.position.clone(), q: o.quaternion.clone() };
     o.position.set(0, 0, 0); o.quaternion.copy(q); o.updateMatrixWorld(true);
-    const b = new THREE.Box3().setFromObject(o);
+    const b = o.userData.hd ? bodyBox(o) : new THREE.Box3().setFromObject(o);
     o.position.copy(save.p); o.quaternion.copy(save.q); o.updateMatrixWorld(true);
     return { p: new THREE.Vector3(k.at[0], Number.isFinite(b.min.y) ? -b.min.y + 0.00005 : 0, k.at[1]), q };
   }
   function kitPose(o, k) { return restPose(o, k); }
   function applyPose(o, pose) { o.position.copy(pose.p); o.quaternion.copy(pose.q); o.updateMatrixWorld(true); }
+
+  // ---------- measured poses: the camera's numbers, in real millimetres ----------
+  // The body is what rests on the mat: every mesh but trailing leads (a servo's coiled lead must not hold it up).
+  const isLead = (m) => /wire|cable|lead|plug|connector/i.test(m.name + ' ' + (m.material?.name || ''));
+  function bodyBox(o) { // world box of the body, from the vertices (exact under any rotation)
+    o.updateMatrixWorld(true); const b = new THREE.Box3(), all = new THREE.Box3();
+    o.traverse((m) => { if (!m.isMesh || !m.geometry) return; const mb = new THREE.Box3().setFromObject(m, true); all.union(mb); if (!isLead(m)) b.union(mb); });
+    return b.isEmpty() ? all : b;
+  }
+  // A lead is drawn only where the model lays it on the mat: face up, and only if its loops rest at the body's floor.
+  // Turned on a side we can't know where the real lead lies, so the twin shows the body alone (nothing in the mat).
+  function fitLeads(o, face) {
+    const L = o.userData.leads ||= (() => { const out = []; o.traverse((m) => { if (m.isMesh && isLead(m)) out.push({ m, parent: m.parent }); }); return out; })();
+    if (!L.length) return;
+    for (const { m, parent } of L) if (!m.parent) parent.add(m);
+    let show = face === 'top';
+    if (show) { const sv = { p: o.position.clone(), q: o.quaternion.clone() }; o.position.set(0, 0, 0); o.quaternion.identity(); const b = bodyBox(o), l = new THREE.Box3(); for (const { m } of L) l.union(new THREE.Box3().setFromObject(m, true)); show = l.min.y >= b.min.y - 0.001; o.position.copy(sv.p); o.quaternion.copy(sv.q); o.updateMatrixWorld(true); }
+    if (!show) for (const { m } of L) m.parent?.remove(m);
+  }
+  let frameM = null, captureAspect = 0; // the real frame in metres once the camera is calibrated (inventory.scale)
+  const frameSize = () => frameM || FRAME;
+  function setScale(scale) {
+    const mm = scale?.mmPerFrameWidth; if (!(mm > 0)) return;
+    const a = scale.aspect || (scale.frameW && scale.frameH ? scale.frameW / scale.frameH : captureAspect || 16 / 9);
+    frameM = { w: mm / 1000, h: mm / 1000 / a };
+    photo.scale.set(frameM.w / FRAME.w, 1, frameM.h / FRAME.h);
+  }
+  function faceQuat(front, face) { // turn the part so the named face is up; "side" rolls it about its long axis
+    const q = new THREE.Quaternion();
+    if (face === 'side') q.setFromAxisAngle(front, -Math.PI / 2);
+    else if (face === 'bottom') q.setFromAxisAngle(front, Math.PI);
+    else if (face === 'end') q.setFromUnitVectors(front, Y_AXIS);
+    return q;
+  }
+  // angle: degrees clockwise from frame-up that the long axis points towards the part's front end (USB end, output shaft).
+  function measuredPose(o, s) {
+    const F = frameSize(), front = (o.userData.front || new THREE.Vector3(1, 0, 0)).clone().normalize();
+    const face = s.face || 'top', key = face + (o.userData.hd ? ':hd' : '');
+    let g = o.userData.ground; // per face: the body's centre offset and height at yaw 0 (yaw never changes either)
+    if (!g || g.key !== key) {
+      const qface = faceQuat(front, face), sv = { p: o.position.clone(), q: o.quaternion.clone() };
+      if (o.userData.hd) fitLeads(o, face);
+      o.position.set(0, 0, 0); o.quaternion.copy(qface); const b = o.userData.hd ? bodyBox(o) : new THREE.Box3().setFromObject(o);
+      o.position.copy(sv.p); o.quaternion.copy(sv.q); o.updateMatrixWorld(true);
+      const f2 = front.clone().applyQuaternion(qface), c = b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3()), sz = b.isEmpty() ? new THREE.Vector3(0.04, 0.02, 0.03) : b.getSize(new THREE.Vector3());
+      g = o.userData.ground = { key, qface, c, y: b.isEmpty() ? 0 : -b.min.y + 0.00005, foot: [sz.x, sz.z], yaw0: Math.abs(f2.y) > 0.9 ? 0 : Math.atan2(-f2.z, f2.x) };
+    }
+    const th = (s.angle || 0) * deg, yaw = Math.atan2(Math.cos(th), Math.sin(th)) - g.yaw0;
+    const c = g.c.clone().setY(0).applyAxisAngle(Y_AXIS, yaw);
+    const p = new THREE.Vector3((clamp01(s.x) - 0.5) * F.w - c.x, g.y, (clamp01(s.y) - 0.5) * F.h - c.z);
+    return { p, q: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw).multiply(g.qface), yaw, qface: g.qface };
+  }
+  const isMeasured = (s) => !!s && (s.measured || s.face || frameM);
+  function poseFromSeen(o, s) {
+    if (isMeasured(s)) { const m = measuredPose(o, s); o.userData.live = { tp: m.p.clone(), v: new THREE.Vector3(), yaw: m.yaw, tyaw: m.yaw, vyaw: 0, qface: m.qface.clone(), tq: m.qface.clone(), rest: true }; return { p: m.p, q: m.q }; }
+    const base = o.userData.def.kit, F = frameSize();
+    return kitPose(o, { ...base, at: [(clamp01(s.x) - 0.5) * F.w, (clamp01(s.y) - 0.5) * F.h], yaw: (base.yaw || 0) - (s.angle || 0) * deg });
+  }
+
+  // A tight contact shadow under each drawn body: where it touches the mat, the darkest dark.
+  const contactTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+    x.filter = 'blur(4px)'; x.fillStyle = '#fff'; x.fillRect(8, 8, 112, 112); const t = new THREE.CanvasTexture(c); return t; })();
+  function syncContact(o) {
+    const g = o.userData.ground; let m = o.userData.contact;
+    if (!g || !o.userData.hd || !o.visible) { if (m) m.visible = false; return; }
+    if (!m) { m = o.userData.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: contactTex, transparent: true, depthWrite: false, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -2 })); m.renderOrder = 1; scene.add(m); }
+    const lift = Math.max(0, o.position.y - g.y), L = o.userData.live, yaw = L ? L.yaw : new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y;
+    const c = g.c.clone().setY(0).applyAxisAngle(Y_AXIS, yaw);
+    m.visible = true; m.position.set(o.position.x + c.x, 0.0003, o.position.z + c.z); m.rotation.y = yaw;
+    m.scale.set(g.foot[0] / 0.875, 1, g.foot[1] / 0.875); m.material.opacity = 0.5 * (o.userData.appear ?? 1) * Math.max(0, 1 - lift / 0.006); m.scale.multiplyScalar(0.7 + 0.3 * (o.userData.appear ?? 1));
+  }
 
   // ---------- wires: motor leads and Dupont jumpers, rebuilt only while something moves ----------
   const wireMeshes = [];
@@ -227,13 +304,12 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // procedural model). A twin that lands opens a soft hole where it lies in the photo and stands up in it.
   let seenNow = [];
   const photoHeld = () => photo.visible && seenNow.some((o) => !o.userData.hd);
-  const toUv = (x, z) => new THREE.Vector2(x / FRAME.w + 0.5, 0.5 - z / (FRAME.h * photo.scale.z));
   function updateHoles() {
     const U = photoMat.uniforms; let i = 0;
     for (const o of seenNow) {
       if (!o.userData.hd || i >= 12) continue;
       const s = o.userData.seen, sz = new THREE.Box3().setFromObject(o.userData.inner).getSize(new THREE.Vector3()), r = Math.max(sz.x, sz.z) / 2 + 0.006;
-      U.uHole.value[i].set(clamp01(s.x), 1 - clamp01(s.y), r / FRAME.w, r / (FRAME.h * photo.scale.z));
+      U.uHole.value[i].set(clamp01(s.x), 1 - clamp01(s.y), r / (FRAME.w * photo.scale.x), r / (FRAME.h * photo.scale.z));
       const k = i++; if (U.uHoleA.value[k] < 1) tween(1.4, (u) => (U.uHoleA.value[k] = Math.max(U.uHoleA.value[k], ease.inOut(u))));
     }
     for (; i < 12; i++) { U.uHole.value[i].set(-9, -9, 0, 0); U.uHoleA.value[i] = 0; }
@@ -245,7 +321,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   function photoShot(s) { // nearly straight down onto the photo, close enough to read the part, a breath of tilt
     if (!s) { const t = topShot(); return { ...t, polar: 7 * deg, drift: 0.5, orbit: { rate: 0.008, max: 3 * deg, t0: now() } }; }
-    const aim = new THREE.Vector3((clamp01(s.x) - 0.5) * FRAME.w, 0, (clamp01(s.y) - 0.5) * FRAME.h * photo.scale.z);
+    const aim = new THREE.Vector3((clamp01(s.x) - 0.5) * FRAME.w * photo.scale.x, 0, (clamp01(s.y) - 0.5) * FRAME.h * photo.scale.z);
     return { aim, r: 0.075 / Math.tan(14 * deg), polar: 9 * deg, az: 0, fov: 28, drift: 0.4, orbit: { rate: 0.008, max: 3 * deg, t0: now() } };
   }
 
@@ -294,7 +370,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const from = current(); if (!target.keepUser) user.back = { az: user.az, polar: user.polar, zoom: user.zoom, t0: now(), d: Math.max(600, dur * 1000) };
     if (!target.isPick) baseShot = target;
     Object.assign(shotNow, target); shotNow.aim = target.aim.clone(); orbit = target.orbit || null;
-    if (reduced || dur <= 0) { move = null; return Promise.resolve(); }
+    if (reduced || dur <= 0 || document.hidden) { move = null; return Promise.resolve(); }
     return new Promise((res) => {
       const m = { from, t0: now(), dur: dur * 1000, res, stagger: opts.stagger || 0 }; move = m;
       setTimeout(() => { if (move === m) { move = null; Object.assign(W, frozenShot(shotNow)); } res(); }, dur * 1000 + 500); // lands even with no frames
@@ -335,13 +411,13 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       if (photoHeld()) return photoShot(null);
       shown.forEach((o) => b.expandByObject(o));
       const aim = b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3()).setY(0.01), span = b.isEmpty() ? 0.2 : Math.max(0.12, b.getSize(new THREE.Vector3()).length());
-      return { aim, r: Math.max(0.26, span * 1.9), polar: 48 * deg, az: -14 * deg, fov: 26, drift: 1, orbit: { rate: 0.01, max: 10 * deg, t0: now() } };
+      return { aim, r: Math.max(0.26, span * 1.9), polar: 48 * deg, az: -14 * deg, fov: 26, drift: 1, orbit: { rate: 0.01, max: 4 * deg, t0: now() } }; // drift settles in ~15 s, then the frame is still and costs nothing
     },
     build: () => SHOTS.inventory(),
-    done: () => ({ aim: ASM.clone().add(new THREE.Vector3(0, 0.02, -0.01)), r: 0.42, polar: 58 * deg, az: 30 * deg, fov: 26, drift: 0.6, orbit: { rate: 0.05, t0: now() } }),
+    done: () => !(parts.get('plate')?.visible && parts.get('plate').userData.hd) ? SHOTS.inventory() : ({ aim: ASM.clone().add(new THREE.Vector3(0, 0.02, -0.01)), r: 0.42, polar: 58 * deg, az: 30 * deg, fov: 26, drift: 0.6, orbit: { rate: 0.05, max: 14 * deg, t0: now() } }),
   };
   function topShot() { // frame the overhead footprint exactly ("cover")
-    const a = Math.max(0.1, size.w / Math.max(1, size.h)), vh = Math.min(FRAME.h, FRAME.w / a);
+    const a = Math.max(0.1, size.w / Math.max(1, size.h)), pw = FRAME.w * photo.scale.x, ph = FRAME.h * photo.scale.z, vh = Math.min(ph, pw / a);
     return { aim: new THREE.Vector3(0, 0, 0), r: (vh / 2) / Math.tan(14 * deg), polar: 0.0005, az: 0, fov: 28, drift: 0 };
   }
 
@@ -375,13 +451,18 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   function tween(dur, fn, e = (x) => x) {
     const d = (reduced ? dur * 0.4 : dur) * timeScale;
     return new Promise((res) => {
-      if (d <= 0.002) { fn(e(1), 1); res(); return; }
+      if (d <= 0.002 || document.hidden) { fn(e(1), 1); res(); return; } // hidden: no frames will come, land now
       const tw = { t0: now(), d: d * 1000, fn, e, res }; tweens.add(tw);
       // hard stop: a hidden or occluded window gets no animation frames, so a timer lands every tween anyway
       tw.guard = setTimeout(() => { if (tweens.delete(tw)) { try { fn(e(1), 1); } catch {} res(); } }, d * 1000 + 500);
     });
   }
   const wait = (s) => tween(s, () => {});
+  document.addEventListener('visibilitychange', () => { // covered mid-move: land every tween and the camera at once
+    if (!document.hidden) { invalidate(); return; }
+    for (const tw of [...tweens]) { tweens.delete(tw); clearTimeout(tw.guard); try { tw.fn(tw.e(1), 1); } catch {} tw.res(); }
+    if (move) { const r = move.res; move = null; r(); }
+  });
   function seat(part, o, depth = 0.0007) {
     container.dispatchEvent(new CustomEvent('twin:seat', { detail: { part } }));
     const base = o.position.y;
@@ -404,23 +485,21 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   const offsetPose = (pose, d) => ({ p: pose.p.clone().add(d), q: pose.q.clone() });
 
-  // "Develop": a part fades up and settles where it lies.
+  // Entrance: a part settles onto the mat where it lies (scale 0.96 to 1, opacity 0 to 1, 350 ms), its shadow growing in.
   function materials(o) { const out = []; o.traverse((m) => { if (m.isMesh) out.push(m.material); }); return out; }
   async function develop(o, delay = 0, extra = []) {
     if (o.userData.state !== 'hidden') return;
     o.userData.state = 'kit'; await wait(delay);
     const objs = [o, ...extra]; const mats = [...new Set(objs.flatMap(materials))];
-    mats.forEach((m) => { m.userData.op = m.opacity; m.userData.tr = m.transparent; m.transparent = true; m.opacity = 0; });
-    objs.forEach((x) => (x.visible = true));
-    const y0 = o.position.y;
-    await tween(0.9, (s) => { const e = ease.out(s); mats.forEach((m) => (m.opacity = m.userData.op * e)); o.position.y = y0 + 0.008 * (1 - e); });
-    mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; });
-    await seat(o.name, o, 0.0005);
+    mats.forEach((m) => { m.userData.op ??= m.opacity; m.userData.tr ??= m.transparent; m.transparent = true; m.opacity = 0; }); // the model's own opacity, kept from the first fade (fades can overlap)
+    objs.forEach((x) => (x.visible = true)); o.userData.appear = 0; o.scale.setScalar(0.96);
+    await tween(0.35, (s) => { const e = ease.out(s); mats.forEach((m) => (m.opacity = m.userData.op * e)); o.scale.setScalar(0.96 + 0.04 * e); o.userData.appear = e; syncContact(o); syncGhost(o); });
+    mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; }); o.scale.setScalar(1); o.userData.appear = 1; syncContact(o); syncGhost(o);
   }
   async function vanish(o, extra = []) {
     if (o.userData.state === 'hidden') return;
     const objs = [o, ...extra], mats = [...new Set(objs.flatMap(materials))];
-    mats.forEach((m) => { m.userData.op = m.opacity; m.userData.tr = m.transparent; m.transparent = true; });
+    mats.forEach((m) => { m.userData.op ??= m.opacity; m.userData.tr ??= m.transparent; m.transparent = true; });
     await tween(0.5, (s) => mats.forEach((m) => (m.opacity = m.userData.op * (1 - s))));
     objs.forEach((x) => (x.visible = false)); mats.forEach((m) => { m.opacity = m.userData.op; m.transparent = m.userData.tr; });
     o.userData.state = 'hidden';
@@ -433,7 +512,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // Pin anchors: manifest anchors (GLB coordinates) or empty nodes named 'anchor:5V' / 'pin_5V' inside the GLB.
   const libUrl = params.get('manifest') ? new URL(params.get('manifest'), location.href).href : here('../../library/manifest.json') /* ?manifest= for look-dev only */, libDone = new Map(); let libText = '', libTimer = 0;
   const pinKey = (n) => String(n).toUpperCase().replace(/^(ANCHOR|PIN)[:_\-\s]*/, '').replace(/[^A-Z0-9.]/g, '');
-  async function loadLibrary() {
+  let libChain = Promise.resolve();
+  function loadLibrary() { return (libChain = libChain.then(loadLibraryNow, loadLibraryNow)); } // one load at a time: overlapping loads fitted a model twice
+  async function loadLibraryNow() {
     let text;
     try { const r = await fetch(libUrl, { cache: 'no-store' }); if (!r.ok) return false; text = await r.text(); } catch { return false; }
     if (text === libText) return true; libText = text;
@@ -447,17 +528,19 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       if (!targets.length) return;
       try {
         const g = await loader.loadAsync(new URL(entry.file || entry.glb, libUrl).href + '?v=' + encodeURIComponent(entry.version || entry.sha256 || entry.mtime || ''));
-        for (const o of targets) { fitInto(o.userData.inner, g.scene.clone(true), entry); o.userData.hd = true; o.userData.inner.visible = true; fresh.push(o); }
+        for (const o of targets) { fitInto(o.userData.inner, g.scene.clone(true), entry); if (Array.isArray(entry.front)) o.userData.front = new THREE.Vector3(...entry.front); o.userData.hd = true; o.userData.inner.visible = true; fresh.push(o); }
         libDone.set(entry.id, sig);
       } catch (e) { console.warn('twin: library part skipped', entry.id, e?.message); }
     }));
     if (!fresh.length) return true;
     for (const o of fresh) {
-      const k = o.userData.seen ? { ...o.userData.def.kit, at: [o.userData.kitPose.p.x, o.userData.kitPose.p.z], yaw: (o.userData.def.kit.yaw || 0) - (o.userData.seen.angle || 0) * deg } : o.userData.def.kit;
-      o.userData.kitPose = kitPose(o, k); if (o.userData.state !== 'mounted') applyPose(o, o.userData.kitPose);
+      o.userData.ground = null; o.userData.leads = null;
+      if (o.userData.seen) o.userData.kitPose = poseFromSeen(o, o.userData.seen); else o.userData.kitPose = kitPose(o, o.userData.def.kit);
+      if (o.userData.state !== 'mounted') applyPose(o, o.userData.kitPose);
       if (o.userData.state === 'kit') { clearMark(o); o.userData.state = 'hidden'; o.visible = false; develop(o, 0, extrasFor(o.name)); } // the twin arrives: it develops in place
     }
-    separate([...parts.values()].filter((o) => o.userData.state !== 'hidden' || fresh.includes(o)));
+    if (!fresh.some((o) => isMeasured(o.userData.seen))) separate([...parts.values()].filter((o) => o.userData.state !== 'hidden' || fresh.includes(o)));
+    fresh.forEach(syncContact);
     if ((phase === 'inventory' || phase === 'build') && !move && !baseShot?.macro) shoot(SHOTS.inventory(), 2.6, { stagger: 0.2 }); // reframe to include it, slowly
     syncExtras(); markShadows(); updateHoles(); if (photo.visible && !photoHeld() && phase !== 'layout') dissolvePhoto(2.6);
     const vis = fresh.map((o) => o.visible); fresh.forEach((o) => (o.visible = true)); const compiled = compileFor(scene); fresh.forEach((o, i) => (o.visible = vis[i])); await compiled;
@@ -541,7 +624,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     switch (sc.shot) {
       case 'top': return { aim: ASM.clone().add(new THREE.Vector3(0.03, 0, 0)), r: 0.62, polar: 0.0005, az: 0, fov: 26, drift: 0 };
       case 'close': return { aim, r: kind === 'jumper' ? 0.085 : kind === 'cable' ? 0.12 : 0.2, polar: (kind === 'jumper' ? 52 : 48) * deg, az: sx * az * deg, fov: kind === 'jumper' ? 22 : 24, drift: 0.5 };
-      case 'orbit': return { aim, r: 0.34, polar: 52 * deg, az: sx * az * deg, fov: 26, drift: 0.4, orbit: { rate: (sx < 0 ? 1 : -1) * 0.08, t0: now() } };
+      case 'orbit': return { aim, r: 0.34, polar: 52 * deg, az: sx * az * deg, fov: 26, drift: 0.4, orbit: { rate: (sx < 0 ? 1 : -1) * 0.08, max: 20 * deg, t0: now() } };
       default: return { aim: ASM.clone().add(new THREE.Vector3(0.02, 0.01, 0)), r: 0.56, polar: 52 * deg, az: 22 * deg, fov: 26, drift: 1 };
     }
   }
@@ -565,7 +648,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   async function plugMale(target) {
     const h = parts.get('redjumper'), hole = targetHole(target), q = new THREE.Quaternion();
-    const seatY = hole.y - jumperEnds(h).tip.y - 0.0068; // 6.8 mm of pin goes into the socket
+    const tip = jumperEnds(h).tip, seatY = hole.y - tip.y - 0.0068; // 6.8 mm of pin goes into the socket
+    hole.x -= tip.x; hole.z -= tip.z; // the model's pin tip need not sit on its origin
     if (h.userData.state === 'mounted') { await arc(h, h.userData.kitPose, { dur: 0.9, lift: 0.02 }); }
     await arc(h, { p: new THREE.Vector3(hole.x, seatY + 0.0062 + 0.011, hole.z), q }, { dur: 2.0, lift: 0.04, rot: [0.08, 0.7] });
     await slide(h, { p: new THREE.Vector3(hole.x, seatY + 0.0062 + 0.0022, hole.z), q }, 0.7, ease.inOut);
@@ -648,12 +732,14 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     return run.catch((e) => console.warn('twin: step failed', e?.message || e));
   };
   function macroShot(target) {
-    const aim = targetHole(target).add(new THREE.Vector3(0, 0.002, -0.0075)); // a hair inboard so the 5V and GND silkscreen sits mid-frame
-    return { aim, r: 0.1, polar: 50 * deg, az: 200 * deg, fov: 20, drift: 0.3, macro: true, orbit: { rate: 0.03, max: 9 * deg, push: 0.16, t0: now() } };
+    const aim = targetHole(target).add(new THREE.Vector3(0, 0.006, -0.002)); // mid-housing: the seated jumper, its pin row and the 5V silkscreen in one frame
+    return { aim, r: 0.115, polar: 40 * deg, az: 200 * deg, fov: 20, drift: 0.3, macro: true, orbit: { rate: 0.03, max: 9 * deg, push: 0.16, t0: now() } };
   }
   function aimMacroLight(p) { macro.position.copy(p).add(new THREE.Vector3(-0.05, 0.075, 0.06)); macro.target.position.copy(p); macro.target.updateMatrixWorld(); }
   function stepShown(sc, kind, side) { // a close-up only when its parts have HD models; otherwise hold the bench shot
     const hd = (k) => !!parts.get(k)?.userData.hd;
+    const onPlate = ['pi', 'driver', 'battery', 'bracket', 'motor', 'wheel', 'screw', 'cable'].includes(kind);
+    if (onPlate && !(hd('plate') && parts.get('plate').visible)) return false; // never mount onto a plate that isn't on the bench: it would float
     if (kind === 'jumper' && sc.target) return hd('redjumper') && hd(String(sc.target).startsWith('raspberry') ? 'pi' : 'arduino');
     if (kind === 'jumper') return hd('jumper:0');
     if (kind === 'cable') return hd(`motor:${side}`) && hd('driver');
@@ -669,6 +755,13 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       stopPT();
       const sc = step?.scene; if (benchScan) fadeScan();
       if (!sc || !sc.part) { await shoot(SHOTS.build(), 1.6); await wait(1.0); settle(); return; }
+      const [tid, tpin] = String(sc.target || '').split(':'), kit = /^(plate|bracket|motor|wheel|driver|battery|pi|screw|cable|jumper)$/.test(sc.part), lib = !kit && (drawn(sc.part) || drawn(tid));
+      if (lib) { // a library part: push in on the exact pin or screw, hold with a very slow drift
+        const shot = closeShot(drawn(tid) || lib, tpin || sc.pin);
+        if (baseShot?.macro && baseShot.aim.distanceTo(shot.aim) > 0.04) { macroTarget = 0; await shoot(SHOTS.inventory(), reduced ? 0 : 1.4, { stagger: 0.1 }); } // the last step's close-up pulls back wide first
+        baseShot = shot; hideLabel(); macroTarget = 1; aimMacroLight(shot.aim);
+        await shoot(shot, reduced ? 0 : 2.4, { stagger: 0.22 }); return;
+      }
       const { kind, side } = partKey(sc);
       const ps = photoHeld() && !stepShown(sc, kind, side) ? stepPart(kind, side)?.userData.seen : null;
       const shot = !stepShown(sc, kind, side) ? (photoHeld() ? photoShot(ps) : SHOTS.build()) : sc.target && kind === 'jumper' ? macroShot(sc.target) : shotFor(sc, kind, side);
@@ -676,7 +769,11 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       baseShot = shot; hideLabel();
       const cam = shoot(shot, shot.macro ? 3.4 : 1.8, { stagger: shot.macro ? 0.3 : 0.12 }); macroTarget = shot.macro ? 1 : 0;
       if (shot.macro) aimMacroLight(shot.aim);
-      if (!stepShown(sc, kind, side)) { timeScale = 0; try { await act(sc, kind, side); } finally { timeScale = 1; } await cam; return; }
+      if (!stepShown(sc, kind, side)) { // unseen parts keep the build state in step, instantly; a part on the bench stays where it lies
+        const own = parts.get(['plate', 'driver', 'battery', 'pi'].includes(kind) ? kind : `${kind}:${side}`);
+        if (!own?.visible) { timeScale = 0; try { await act(sc, kind, side); } finally { timeScale = 1; } }
+        await cam; return;
+      }
       await wait(reduced ? 0 : 0.7);
       await act(sc, kind, side); await cam; await wait(0.4);
       settle();
@@ -687,19 +784,35 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // focus({ part: 'raspberry-pi-5', pin: '1' }) | focus({ part: 'mg996r', box: { x, y, w, h } (0..1 of the overhead) })
   function focus({ part, pin, box } = {}) {
     return serial(async () => {
-      const o = [...parts.values()].find((x) => x.userData.def.id === part && x.visible && x.userData.hd);
+      const o = drawn(part);
       if (!o) return false; // nothing drawn to look at: hold the shot, Bob's caption carries it
-      stopPT();
-      let aim = pin ? anchorOf(o, pin) || (/^(arduino-uno|raspberry-pi-5)$/.test(part) ? targetHole(`${part}:${pin}`) : null) : null, span = pin ? 0.016 : 0;
-      if (!aim && box) { aim = new THREE.Vector3((clamp01(box.x + box.w / 2) - 0.5) * FRAME.w, 0.006, (clamp01(box.y + box.h / 2) - 0.5) * FRAME.h); span = Math.max(box.w * FRAME.w, box.h * FRAME.h); }
-      if (!aim) { // the body (largest mesh), not a trailing cable
-        let b = null, v = -1; o.traverse((m) => { if (!m.isMesh) return; const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3()), vol = sz.x * sz.y * sz.z; if (vol > v) { v = vol; b = bb; } });
-        aim = b.getCenter(new THREE.Vector3()); span = b.getSize(new THREE.Vector3()).length() * 0.75;
-      }
-      const fov = 22, r = Math.max(0.05, Math.max(span, 0.012) * 1.5 / (2 * Math.tan(fov * deg / 2)));
-      const shot = { aim, r, polar: 44 * deg, az: W.az, fov, drift: 0.3, macro: true, orbit: { rate: 0.02, max: 6 * deg, push: 0.08, t0: now() } };
-      baseShot = shot; hideLabel(); macroTarget = 1; aimMacroLight(aim);
+      stopPT(); const shot = closeShot(o, pin, box);
+      baseShot = shot; hideLabel(); macroTarget = 1; aimMacroLight(shot.aim);
       await shoot(shot, reduced ? 0 : 2.2, { stagger: 0.2 }); return true;
+    });
+  }
+  const drawn = (ref) => ref && [...parts.values()].find((x) => (x.userData.key === ref || x.userData.def.id === ref) && x.visible && x.userData.hd);
+  function bodyCentre(o) { const b = bodyBox(o); return { c: b.getCenter(new THREE.Vector3()), span: b.getSize(new THREE.Vector3()).length() }; }
+  // A close shot of a part: the named pin (manifest anchor), else the check's zoom box, else the body.
+  function closeShot(o, pin, box) {
+    const id = o.userData.def.id;
+    let aim = pin ? anchorOf(o, pin) || (/^(arduino-uno|raspberry-pi-5)$/.test(id) ? targetHole(`${id}:${pin}`) : null) : null, span = pin ? 0.016 : 0;
+    if (!aim && box) { const F = frameSize(); aim = new THREE.Vector3((clamp01(box.x + box.w / 2) - 0.5) * F.w, 0.006, (clamp01(box.y + box.h / 2) - 0.5) * F.h); span = Math.max(box.w * F.w, box.h * F.h); }
+    if (!aim) { const b = bodyCentre(o); aim = b.c; span = b.span * 0.75; }
+    const fov = 22, r = Math.max(0.05, Math.max(span, 0.012) * 1.5 / (2 * Math.tan(fov * deg / 2)));
+    return { aim, r, polar: 44 * deg, az: W.az, fov, drift: 0.3, macro: true, orbit: { rate: 0.015, max: 5 * deg, push: 0.06, t0: now() } };
+  }
+  // Inventory tour: the camera sweeps across the parts one by one in the order Bob names them, then back out wide.
+  // tour(['raspberry-pi-4', 'mg996r#2', ...]) -> resolves when it is back on the wide shot
+  function tour(keys = []) {
+    return serial(async () => {
+      for (const k of keys) {
+        const o = drawn(k); if (!o) continue;
+        const { c, span } = bodyCentre(o);
+        await shoot({ aim: c, r: Math.max(0.14, span * 2.4), polar: 46 * deg, az: W.az + 4 * deg, fov: 26, drift: 0.5, orbit: { rate: 0.012, max: 3 * deg, t0: now() } }, 1.6, { stagger: 0.12 });
+        await wait(1.1);
+      }
+      await shoot(SHOTS.inventory(), 1.8, { stagger: 0.1 });
     });
   }
 
@@ -721,13 +834,14 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (!t) return;
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     photoMat.uniforms.map.value?.dispose?.(); photoMat.uniforms.map.value = t;
-    const a = t.image.width / t.image.height; photo.scale.set(1, 1, (FRAME.w / a) / FRAME.h);
-    photo.visible = true; photoMat.uniforms.uReveal.value = 0; stopPT();
+    const a = t.image.width / t.image.height; captureAspect = a; photo.scale.set(1, 1, (FRAME.w / a) / FRAME.h);
+    if (frameM) { frameM.h = frameM.w / a; photo.scale.set(frameM.w / FRAME.w, 1, frameM.h / FRAME.h); }
+    photo.visible = true; photoMat.uniforms.uReveal.value = 0; stopPT(); for (const o of ghosts.keys()) syncGhost(o);
     await tween(0.6, (s) => (photoMat.uniforms.uOpacity.value = s));
   }
   function dissolvePhoto(dur = 2.2) {
     if (!photo.visible) return Promise.resolve();
-    return tween(dur, (s) => (photoMat.uniforms.uReveal.value = ease.inOut(s))).then(() => { photo.visible = false; photoMat.uniforms.uOpacity.value = 0; });
+    return tween(dur, (s) => (photoMat.uniforms.uReveal.value = ease.inOut(s))).then(() => { photo.visible = false; photoMat.uniforms.uOpacity.value = 0; for (const o of ghosts.keys()) syncGhost(o); });
   }
   async function flyIn() {
     stopPT();
@@ -745,31 +859,63 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     o.userData.kitPose = o.userData.mountPose = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
     scene.add(o); parts.set(o.name, o); return o;
   }
-  // Loading state while a twin is being built: a soft shadow that breathes on the mat where the part lies.
-  const markTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
-    g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.6, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
-  const marks = new Map();
-  function markPending(o) {
-    if (o.userData.hd || marks.has(o)) return;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.07), new THREE.MeshBasicMaterial({ map: markTex, transparent: true, depthWrite: false, opacity: 0 }));
-    m.rotation.x = -Math.PI / 2; m.position.set(o.userData.kitPose.p.x, 0.0004, o.userData.kitPose.p.z); m.renderOrder = 1; scene.add(m); marks.set(o, m);
+  // A part with no model yet is drawn honestly: its exact measured footprint, a thin crisp outline in the mat's own
+  // ink, with its name beside it. Never a stand-in body. When its model lands, the twin takes the outline's place.
+  const INK = 0xc4c7c8, ghosts = new Map();
+  const ghostInk = new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  function labelTex(text) {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), px = 64; x.font = `500 ${px}px Helvetica, Arial, sans-serif`;
+    c.width = Math.ceil(x.measureText(text).width) + 8; c.height = Math.round(px * 1.3);
+    x.font = `500 ${px}px Helvetica, Arial, sans-serif`; x.fillStyle = '#c4c7c8'; x.textBaseline = 'middle'; x.fillText(text, 4, c.height / 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { t, aspect: c.width / c.height };
   }
-  function clearMark(o) { const m = marks.get(o); if (!m) return; marks.delete(o); tween(0.5, (s) => (m.material.opacity *= 1 - s)).then(() => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); }
+  const nice = (id) => id.replace(/[-_]/g, ' ').replace(/\b(\w)/g, (m) => m.toUpperCase());
+  function markPending(o) {
+    if (o.userData.hd || ghosts.has(o)) return;
+    const g = new THREE.Group(), frame = new THREE.Group(); g.add(frame);
+    for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), ghostInk); b.renderOrder = 3; frame.add(b); }
+    const { t, aspect } = labelTex(o.userData.seen?.label || nice(o.userData.def.id));
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.0045 * aspect, 0.0045).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.9 }));
+    label.renderOrder = 3; g.add(label); g.userData = { frame, label, aspect, dims: '' };
+    scene.add(g); ghosts.set(o, g); syncGhost(o); invalidate();
+  }
+  function syncGhost(o) {
+    const g = ghosts.get(o); if (!g) return;
+    const s = o.userData.seen || {}, F = frameSize(), L = Math.max(0.008, (s.w || 0.06) * F.w), S = Math.max(0.006, (s.h || 0.04) * F.w), lw = 0.0005;
+    const dims = `${L.toFixed(5)}x${S.toFixed(5)}`;
+    if (g.userData.dims !== dims) { // four hairlines, mitred at the corners
+      const [a, b, c, d] = g.userData.frame.children; g.userData.dims = dims;
+      a.scale.set(L + lw, 1, lw); a.position.set(0, 0, -S / 2); b.scale.set(L + lw, 1, lw); b.position.set(0, 0, S / 2);
+      c.scale.set(lw, 1, S); c.position.set(-L / 2, 0, 0); d.scale.set(lw, 1, S); d.position.set(L / 2, 0, 0);
+    }
+    const yaw = o.userData.live ? o.userData.live.yaw : Math.atan2(Math.cos((s.angle || 0) * deg), Math.sin((s.angle || 0) * deg));
+    g.position.set(o.position.x, 0.00035, o.position.z); g.userData.frame.rotation.y = yaw;
+    const ez = Math.abs(Math.sin(yaw)) * L / 2 + Math.abs(Math.cos(yaw)) * S / 2; // the outline's reach towards the viewer
+    g.userData.label.position.set(0, 0, ez + 0.0055);
+    const a = o.userData.appear ?? 1; ghostInk.opacity = 0.8; g.userData.label.material.opacity = 0.9 * a; g.visible = o.visible && !o.userData.hd && a > 0 && !photo.visible; // the capture already shows the real part
+  }
+  function clearMark(o) {
+    const g = ghosts.get(o); if (!g) return; ghosts.delete(o); const m = g.userData.label.material;
+    tween(0.35, (u) => { g.scale.setScalar(1 + 0.02 * u); m.opacity = 0.9 * (1 - u); g.userData.frame.visible = u < 0.5; }).then(() => { scene.remove(g); m.map.dispose(); m.dispose(); g.traverse((x) => x.geometry?.dispose()); });
+  }
   function pending() { return [...parts.values()].filter((o) => o.userData.state !== 'hidden' && !o.userData.hd).map((o) => o.userData.def.id); }
 
-  async function placeParts(seen = []) {
+  // placeParts(seen, { scale, live }): seen = [{ id, x, y, angle, face, w, h, measured }], scale = { mmPerFrameWidth }.
+  // live: about 8 calls a second from tracking; each part springs to its new pose, the camera stays put.
+  async function placeParts(seen = [], opts = {}) {
+    setScale(opts.scale || seen.scale);
+    if (opts.live) return track(seen);
     const used = new Set(), jobs = [], count = {};
     seen.forEach((s, n) => {
-      let o = [...parts.values()].find((x) => x.userData.def.id === s.id && !used.has(x) && x.userData.state !== 'mounted');
-      if (!o) { count[s.id] = (count[s.id] || 0) + 1; o = genericPart(s.id, count[s.id]); }
-      used.add(o);
-      const def = o.userData.def, base = def.kit;
-      const at = [(clamp01(s.x) - 0.5) * FRAME.w, (clamp01(s.y) - 0.5) * FRAME.h];
-      o.userData.kitPose = kitPose(o, { ...base, at, yaw: (base.yaw || 0) - (s.angle || 0) * deg }); o.userData.seen = s;
+      const o = partFor(s, used); used.add(o); o.userData.seen = s;
+      if (o.userData.state !== 'hidden' && o.userData.live && isMeasured(s)) { // already on the bench: it glides, never re-enters
+        const m = measuredPose(o, s), L = o.userData.live; L.tp.copy(m.p); L.tyaw = m.yaw; L.tq = m.qface.clone(); L.rest = false; o.userData.kitPose = { p: m.p.clone(), q: m.q.clone() }; return;
+      }
+      o.userData.kitPose = poseFromSeen(o, s);
       if (o.userData.state === 'hidden') { applyPose(o, o.userData.kitPose); jobs.push(develop(o, 0.12 * n, extrasFor(o.name))); }
       else jobs.push(arc(o, o.userData.kitPose, { dur: 0.9, lift: 0.01 }));
     });
-    separate([...used]);
+    if (!seen.some(isMeasured)) separate([...used]); // measured poses are the truth: never pushed apart
     for (const o of used) if (!o.userData.hd) markPending(o);
     if ([...used].some((o) => !o.userData.hd)) { libText = ''; loadLibrary(); } // re-match the manifest against what was just seen
     for (const o of parts.values()) if (!used.has(o) && o.userData.state === 'kit') { clearMark(o); jobs.push(vanish(o, extrasFor(o.name))); }
@@ -778,6 +924,45 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const fade = photoHeld() ? photoFocus(null, 0) : dissolvePhoto(2.6);
     await Promise.all(jobs); await fade;
   }
+  // The part for a seen entry: by its key (unique per object, e.g. "mg996r#2"), else by model id, nearest first.
+  function partFor(s, used) {
+    const key = s.key || null, near = (o) => { const p = o.userData.seen; return p ? Math.hypot(p.x - s.x, p.y - s.y) : 9; };
+    const free = (x) => !used.has(x) && x.userData.state !== 'mounted' && x.userData.def.id === s.id;
+    let o = key ? [...parts.values()].find((x) => x.userData.key === key) : null;
+    o ||= [...parts.values()].filter((x) => free(x) && (!key || !x.userData.key)).sort((a, b) => near(a) - near(b))[0];
+    o ||= genericPart(s.id, 1 + [...parts.values()].filter((x) => x.userData.def.id === s.id).length);
+    if (key) o.userData.key = key; return o;
+  }
+  // Live tracking (15 Hz): an existing part springs to its new pose (never re-enters); a new one enters and the camera
+  // pays it a short visit, then goes back to the shot it was in.
+  function track(seen) {
+    const used = new Set(), fresh = [];
+    for (const s of seen) {
+      const o = partFor(s, used); used.add(o);
+      const first = !o.userData.live || o.userData.state === 'hidden'; o.userData.seen = s;
+      const m = measuredPose(o, s), L = o.userData.live;
+      if (first) {
+        poseFromSeen(o, s); applyPose(o, { p: m.p, q: m.q }); o.userData.kitPose = { p: m.p.clone(), q: m.q.clone() };
+        if (o.userData.state === 'hidden') { develop(o, 0, extrasFor(o.name)); fresh.push(o); if (!o.userData.hd) { markPending(o); libText = ''; loadLibrary(); } }
+        continue;
+      }
+      if (!L.tq.equals(m.qface)) { L.tq = m.qface.clone(); } // turned over: the face eases too
+      L.tp.copy(m.p); L.tyaw = m.yaw; L.rest = false;
+    }
+    if (used.size) { seenNow = [...new Set([...seenNow, ...used])]; markMoved(); }
+    if (fresh.length && tracked) visit(fresh[0]);
+    tracked = true;
+    return Promise.resolve({ placed: used.size });
+  }
+  let tracked = false;
+  function visit(o) { // a brief pan and push-in to a part that just arrived, then back
+    if (move || baseShot?.macro || phase === 'build') return;
+    const back = baseShot, b = new THREE.Box3().setFromObject(o), c = b.isEmpty() ? o.position.clone() : b.getCenter(new THREE.Vector3());
+    const span = b.isEmpty() ? 0.06 : Math.max(0.05, b.getSize(new THREE.Vector3()).length());
+    shoot({ aim: c.setY(0.008), r: Math.max(0.16, span * 2.6), polar: 46 * deg, az: W.az, fov: 26, drift: 0.6, keepUser: true, isPick: true }, 1.2, { stagger: 0.15 })
+      .then(() => wait(0.5)).then(() => { if (!move && back) shoot({ ...back, keepUser: true }, 1.4, { stagger: 0.1 }); });
+  }
+  function markMoved() { for (const o of seenNow) if (o.userData.contact || o.userData.hd) syncContact(o); updateHoles(); invalidate(); }
   // Keep at least 15 mm between detected parts' footprints (the detector's centres can crowd them together).
   function separate(list) {
     const shown = list.filter((o) => o.userData.hd);
@@ -850,9 +1035,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     for (const tw of tweens) { const s = clamp01((t - tw.t0) / tw.d); tw.fn(tw.e(s), s); if (s >= 1) { tweens.delete(tw); clearTimeout(tw.guard); tw.res(); } }
     const active = tweens.size > 0, springing = stepSprings(dt);
     if (ptOn && (active || move)) stopPT();
-    if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; }
+    if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
     const mi = macroTarget * 0.018; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
-    if (marks.size) { for (const m of marks.values()) m.material.opacity = 0.42 + 0.22 * Math.sin(t / 1000 * 2.1); dirty = 2; }
     if (!ptOn) evalCamera(t);
     const moved = camMoved();
     if (ptOn) { try { pt.renderSample(); } catch (e) { console.warn('twin: path tracer stopped', e?.message); ptFailed = true; stopPT(); } return; }
@@ -864,15 +1048,15 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     perf.prev = t; lastDraw = t; dirty = Math.max(0, dirty - 1);
   }
   function stepSprings(dt) { // live tracking: each part eases to its measured pose on a critically damped spring
-    let any = false;
+    let any = false; const w = 40; // rad/s: within 1 mm of a 20 mm move in about 120 ms, no overshoot
     for (const o of parts.values()) {
       const L = o.userData.live; if (!L || L.rest) continue;
-      const w = 9; // rad/s: settles in ~0.5 s, never overshoots
-      for (const k of ['x', 'z']) { const a = w * w * (L.tp[k] - o.position[k]) - 2 * w * L.v[k]; L.v[k] += a * dt; o.position[k] += L.v[k] * dt; }
+      for (const k of ['x', 'y', 'z']) { const a = w * w * (L.tp[k] - o.position[k]) - 2 * w * L.v[k]; L.v[k] += a * dt; o.position[k] += L.v[k] * dt; }
       let dy = L.tyaw - L.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       L.vyaw += (w * w * dy - 2 * w * L.vyaw) * dt; L.yaw += L.vyaw * dt;
-      o.position.y = L.tp.y; o.quaternion.setFromAxisAngle(Y_AXIS, L.yaw).multiply(L.qface); o.updateMatrixWorld(true);
-      if (Math.hypot(L.tp.x - o.position.x, L.tp.z - o.position.z) < 5e-5 && Math.abs(dy) < 1e-3 && Math.hypot(L.v.x, L.v.z) < 1e-4 && Math.abs(L.vyaw) < 1e-3) { o.position.set(L.tp.x, L.tp.y, L.tp.z); L.yaw = L.tyaw; L.rest = true; o.quaternion.setFromAxisAngle(Y_AXIS, L.yaw).multiply(L.qface); }
+      const faceLeft = L.qface.angleTo(L.tq); if (faceLeft > 1e-4) L.qface.slerp(L.tq, 1 - Math.exp(-w * 0.6 * dt)); else L.qface.copy(L.tq);
+      o.quaternion.setFromAxisAngle(Y_AXIS, L.yaw).multiply(L.qface); o.updateMatrixWorld(true);
+      if (o.position.distanceTo(L.tp) < 3e-5 && Math.abs(dy) < 5e-4 && L.v.length() < 1e-4 && Math.abs(L.vyaw) < 1e-3 && faceLeft < 1e-4) { o.position.copy(L.tp); L.yaw = L.tyaw; L.v.set(0, 0, 0); L.vyaw = 0; L.rest = true; o.quaternion.setFromAxisAngle(Y_AXIS, L.yaw).multiply(L.qface); o.updateMatrixWorld(true); }
       o.userData.kitPose = { p: o.position.clone(), q: o.quaternion.clone() }; any = true;
     }
     return any;
@@ -892,7 +1076,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
 
   return {
-    ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, setTheme, resize, dispose, available,
+    ready, setPhase, showCapture, flyIn, placeParts, loadModel, playStep, focus, tour, setTheme, resize, dispose, available,
     get phase() { return phase; },
     debug: { scene, camera, renderer, parts, finish, perf, perfStats, invalidate, get pt() { return pt; }, get ptOn() { return ptOn; } },
   };

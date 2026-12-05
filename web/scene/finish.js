@@ -1,10 +1,10 @@
-// Lens finish: ACES on a half-float 4x MSAA target, half-res denoised GTAO for contact shadows, then a mild vignette.
+// Lens finish: ACES on a half-float 4x MSAA target, then a mild vignette. No GTAO: it re-rendered the whole scene for
+// normals every frame (12 of 23 ms at 3000x1875); each part carries its own tight contact shadow instead.
 // No depth of field and no grain: every frame is sharp end to end. Pixel ratio fixed at up to 1.5 (no mid-run
 // reallocations: a pixel-ratio change rebuilds every target and stalls a frame).
 import * as THREE from '../vendor/three/three.module.js';
 import { EffectComposer } from '../vendor/three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from '../vendor/three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from '../vendor/three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from '../vendor/three/addons/postprocessing/ShaderPass.js';
 
@@ -13,8 +13,6 @@ export function createFinish(renderer, scene, camera) {
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
-  const ao = new GTAOPass(scene, camera, 1, 1, undefined, { radius: 0.022, distanceExponent: 1.4, thickness: 0.01, scale: 1, samples: 12 }, { samples: 8, radius: 5 });
-  ao.blendIntensity = 1.0; composer.addPass(ao);
   composer.addPass(new OutputPass());
   const film = new ShaderPass({
     uniforms: { tDiffuse: { value: null } },
@@ -25,10 +23,9 @@ export function createFinish(renderer, scene, camera) {
   composer.addPass(film);
   function resize(w, h) {
     composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
-    ao.setSize(Math.round(w * renderer.getPixelRatio() * 0.5), Math.round(h * renderer.getPixelRatio() * 0.5)); // half-res AO, Poisson-denoised: smooth, and a third of the cost
   }
   return {
-    composer, ao, resize,
+    composer, resize,
     render() { composer.render(); },
     dispose() { composer.dispose(); for (const p of composer.passes) p.dispose?.(); target.dispose(); },
   };

@@ -8,13 +8,48 @@
   53.34
  ],
  "file": "parts/arduino-uno.glb",
- "bytes": 6501268,
+ "bytes": 4670260,
  "source_url": "Assembled by library/src/build_arduino_uno.py: KiCad official 3D models (https://gitlab.com/kicad/libraries/kicad-packages3D: DIP-28 + socket, PinHeader 2x03, BarrelJack_Horizontal, Crystal_HC49-4H, TQFP-32, CP_Elec_6.3x5.4, 0603/0805/1206 passives, LED_0805, SOT-223/SOT-23/SOT-23-5, MSOP-8, D_SMA, R_Array 4x0603, PTS645 switch) placed per library/src/uno_layout.py; PCB (UNO R3 outline, holes), female headers, solder fillets (uno_custom.py), USB-B receptacle (usb_b_receptacle.py) and the PCB/chip textures (uno_pcb_texture.py) are original",
  "license": "KiCad 3D models: CC-BY-SA 4.0 with the KiCad library exception; PCB, headers, USB-B, textures and build scripts: original, same license as this repo. Arduino/ATmega names appear only as silkscreen/marking text.",
- "frame": "GLB metres, Y up, origin bottom-centre of the bbox (bottom = solder tails ~2.3 mm under the board); board top at y=0.0039 m; USB-B and barrel jack on the -X edge, digital header on the -Z edge",
- "tris": 146249,
- "anchors_note": "header anchors = top of each female-header opening (8.5 mm above the board), holes open 7.5 mm deep (ray-cast)",
+ "frame": "bob",
+ "tris": 124730,
+ "anchors_note": "twin-scene names NC IOREF RESET 3.3V 5V GND VIN D0..D13 A0..A5 (GND = power-header pin next to 5V); extras AREF, GND_TOP (digital-row GND), GND_PWR2 (second power GND). Each = top of the female-header opening, 8.5 mm above the board; holes open 7.5 mm deep (ray-cast).",
  "anchors": {
+  "NC": [
+   -0.0032,
+   0.0124,
+   0.02413
+  ],
+  "IOREF": [
+   -0.00066,
+   0.0124,
+   0.02413
+  ],
+  "RESET": [
+   0.00188,
+   0.0124,
+   0.02413
+  ],
+  "3.3V": [
+   0.00442,
+   0.0124,
+   0.02413
+  ],
+  "5V": [
+   0.00696,
+   0.0124,
+   0.02413
+  ],
+  "GND": [
+   0.0095,
+   0.0124,
+   0.02413
+  ],
+  "VIN": [
+   0.01458,
+   0.0124,
+   0.02413
+  ],
   "D0": [
    0.03236,
    0.0124,
@@ -85,51 +120,6 @@
    0.0124,
    -0.02413
   ],
-  "GND": [
-   -0.004724,
-   0.0124,
-   -0.02413
-  ],
-  "AREF": [
-   -0.007264,
-   0.0124,
-   -0.02413
-  ],
-  "IOREF": [
-   -0.00066,
-   0.0124,
-   0.02413
-  ],
-  "RESET": [
-   0.00188,
-   0.0124,
-   0.02413
-  ],
-  "3V3": [
-   0.00442,
-   0.0124,
-   0.02413
-  ],
-  "5V": [
-   0.00696,
-   0.0124,
-   0.02413
-  ],
-  "GND1": [
-   0.0095,
-   0.0124,
-   0.02413
-  ],
-  "GND2": [
-   0.01204,
-   0.0124,
-   0.02413
-  ],
-  "VIN": [
-   0.01458,
-   0.0124,
-   0.02413
-  ],
   "A0": [
    0.01966,
    0.0124,
@@ -159,7 +149,24 @@
    0.03236,
    0.0124,
    0.02413
+  ],
+  "AREF": [
+   -0.007264,
+   0.0124,
+   -0.02413
+  ],
+  "GND_TOP": [
+   -0.004724,
+   0.0124,
+   -0.02413
+  ],
+  "GND_PWR2": [
+   0.01204,
+   0.0124,
+   0.02413
   ]
  },
- "thumb": "thumbs/arduino-uno.png"
+ "thumb": "thumbs/arduino-uno.png",
+ "units": "m",
+ "version": 2
 }

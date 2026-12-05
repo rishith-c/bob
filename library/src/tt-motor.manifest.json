@@ -1,0 +1,37 @@
+{
+ "id": "tt-motor",
+ "name": "TT DC gear motor (yellow, 1:48, double shaft)",
+ "category": "actuator",
+ "dims_mm": [
+  105.76,
+  22.52,
+  36.6
+ ],
+ "file": "parts/tt-motor.glb",
+ "bytes": 3979808,
+ "source_url": "build123d model library/src/tt_motor.py, dimensioned to the Adafruit 3777 TT Motor CAD (https://github.com/adafruit/Adafruit_CAD_Parts/tree/main/3777%20TT%20Motor) and common TT datasheet numbers; built by library/src/build_tt_motor.py",
+ "license": "original model (same license as this repo); dimension reference Adafruit_CAD_Parts, MIT",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "tris": 108132,
+ "anchors": {
+  "shaft_l": [
+   0.036681,
+   0.011268,
+   -0.0183
+  ],
+  "shaft_r": [
+   0.036681,
+   0.011268,
+   0.0183
+  ],
+  "mount": [
+   0.016081,
+   0.011268,
+   0
+  ]
+ },
+ "anchors_note": "shaft_l / shaft_r = output shaft tip centres (-Z / +Z side; shaft axis is GLB Z, 18.3 mm each side of the gearbox centre plane); mount = midpoint of the two M3 through-hole axes at the gearbox mid-plane (holes 17.6 mm apart along Y, axes parallel to the shaft). Leads lie on the desk towards -X.",
+ "thumb": "thumbs/tt-motor.png"
+}

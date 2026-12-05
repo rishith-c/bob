@@ -30,3 +30,21 @@ function build() {
   btn('theme', () => { theme = theme === 'dark' ? 'light' : 'dark'; document.body.classList.toggle('dark', theme === 'dark'); scene.setTheme(theme); });
   scene.ready.then(() => { log.textContent = 'ready'; scene.setPhase('plan'); });
 }
+
+// Rishith's desk as Bob measured it (main/pose.js), and the twincheck gate run in-page: ?desk=1
+const DESK = { seen: [
+  { id: 'mg996r', label: 'MG996R servo', x: 0.3851, y: 0.4526, angle: -20, w: 0.0533, h: 0.0506, face: 'side', measured: true },
+  { id: 'raspberry-pi-4', label: 'Raspberry Pi 4', x: 0.5506, y: 0.4837, angle: 10, w: 0.0809, h: 0.0533, face: 'top', measured: true },
+], scale: { mmPerFrameWidth: 1088 } };
+window.twincheck = async () => {
+  if (!window.refine) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../../main/pose.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
+  window.bob ||= { track: async (q) => window.refine({ data: q.data, width: q.width, height: q.height }, q.seen) };
+  window.bobTwin = scene;
+  const { run } = await import('./dev-twincheck.js'); const r = await run(); if (r.error) return r;
+  const mm = (p) => [(p.x - 0.5) * r.mmW, (p.y - 0.5) * r.mmW / r.frameAspect];
+  return r.real.map((real, i) => { const t = r.twin[i], [rx, ry] = mm(real), [tx, ty] = mm(t), per = real.h / real.w > 0.87 ? 90 : 180;
+    const da = Math.abs(((real.angle - (t.angle || 0) + per / 2) % per + per) % per - per / 2), off = Math.hypot(rx - tx, ry - ty), floor = (r.lowest || {})[real.id];
+    const ds = Math.max(Math.abs(real.w - (t.w || 0)), Math.abs(real.h - (t.h || 0))) * r.mmW;
+    return `${real.id}: ${t.measured ? `off ${off.toFixed(1)} mm, ${da.toFixed(1)} deg, size ${Math.round(real.w * r.mmW)}x${Math.round(real.h * r.mmW)} vs ${Math.round(t.w * r.mmW)}x${Math.round(t.h * r.mmW)}, floor ${floor} mm` : 'NOT DRAWN'} ${t.measured && off <= 5 && da <= 5 && ds <= 15 && (floor == null || Math.abs(floor) <= 1) ? 'ok' : 'NO'}`; }).join('\n');
+};
+if (params.get('desk')) scene.ready.then(async () => { window.bobDebug = DESK; scene.setPhase('inventory'); await scene.placeParts(DESK.seen, { scale: DESK.scale }); log.textContent = 'desk placed'; });

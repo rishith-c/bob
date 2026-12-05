@@ -95,3 +95,25 @@ test('tracking holds a part still while a hand covers it, and two parts never me
   assert.strictEqual(seen[1].measured, false);
   assert.deepStrictEqual([seen[1].x, seen[1].y], [before[1][0], before[1][1]]);
 });
+
+test('a part picked up and put down somewhere else is found again by its outline', () => {
+  const pi = [200, 120, 110, 70], board = [200, 230, 80, 34];
+  let seen = refine(bench([pi, board]), [{ id: 'raspberry-pi-4', x: 255 / 640, y: 155 / 360, angle: 90 }, { id: 'pca9685', x: 240 / 640, y: 247 / 360, angle: 90 }]).seen;
+  // The board now lies far away, right beside the Pi's corner; a cup stands on the bench too.
+  const moved = bench([pi, [330, 60, 80, 34], [500, 250, 60, 60, 120]]);
+  for (let i = 0; i < 9; i++) seen = refine(moved, seen).seen;
+  assert.ok(seen[1].measured, 'found again');
+  assert.ok(Math.abs(seen[1].x * 640 - 370) < 4 && Math.abs(seen[1].y * 360 - 77) < 4, `at ${seen[1].x * 640}, ${seen[1].y * 360}`);
+  assert.ok(Math.abs(seen[0].x * 640 - 255) < 4, 'the Pi did not move');
+});
+
+test('a part nobody touches reports exactly the same pose every tick', () => {
+  const frame = (dx) => scene({ cx: 700 + dx, cy: 350, long: 170, short: 112, deg: 10 });
+  let seen = refine(frame(0), [{ id: 'raspberry-pi-4', x: 0.53, y: 0.5, angle: 0 }]).seen;
+  seen = refine(frame(0), seen).seen;
+  const still = JSON.stringify(seen);
+  for (const dx of [1, 0, -1, 1, 0]) seen = refine(frame(dx), seen).seen;      // one pixel of camera noise
+  assert.strictEqual(JSON.stringify(seen), still);
+  seen = refine(frame(40), seen).seen;                                         // a real move still follows
+  assert.ok(Math.abs(seen[0].x * 1280 - 740) < 4, `x ${seen[0].x * 1280}`);
+});
