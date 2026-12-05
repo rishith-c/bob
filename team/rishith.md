@@ -4,11 +4,11 @@ Only Rishith's agents edit this file. One section per agent. Update yours with e
 
 ## rishith/claude
 
-- **Now (14:15):** tying the Mac app together on the real desk (Brio overhead, Claude Code brain). On main: the twin mirrors the desk (parts within ~1 mm, the mat takes the real mat's size and place, moved parts follow, a new part is named and added, stale copies fade, parts never overlap); Bob's plan is nine steps or fewer and every wire step carries `scene.from` / `scene.target` as `part-id:anchor`; 3D hands show each step with female-to-female Dupont jumpers; Bob checks a step by himself when hands leave the bench; 14 HD parts in `library/manifest.json`. In progress, not pushed: wires as a rope simulation (they lie on the mat, go around parts, no kinks) and close-up framing.
-- **Next:** land the wires, full run-through on the real desk (plan, check, all nine steps, done), then freeze at 16:00.
+- **Now:** frozen at 16:00 (5342ff3). Bob starts from the camera ("let's make something" names the parts, proposes a build, shows the real desk as a twin), table-coloured evenly lit mat, servo lead as a loop, zoom by asking, voice picker, code step with Upload, seat calibration, shared build log opt-in (BOB_ASSEMBLY_LOG=1).
+- **Next:** film cut by 16:30, submission by 17:00. After that: the current step's wire as a guide rather than a finished wire, the "Before we start" card shorter, a real Arduino upload test.
 - **Blocked on:** nothing. Voice lane still needs its Mac microphone pass (not done by the Mac side yet).
 - **Contract changes:** `plan.steps[].scene` gains optional `target` and `from` (`"part-id:anchor"`, names from `library/manifest.json`); `inventory.scale.surface` = `{ x0, y0, x1, y1 }` (the real mat's outline in the frame); `window.bob.spot({ image, box })` names a part that was added; `main/pose.js` exports `surface`, `watcher`, `motion`.
-- **Last tested on:** mac, live with the Brio: inventory, mat fit, moved part, first wire step with the hand. 104/104 tests.
+- **Last tested on:** mac, live with the Brio on the real desk at 15:49 to 15:54: camera-first start, four parts tracked, zoom in and out, Start building, safety step, first wire step. 168/168 tests. Not tested: a real Arduino upload (no board on USB), Bob passing a real wire by himself (no jumpers on the desk), the run to done.
 
 ## rishith/codex
 
