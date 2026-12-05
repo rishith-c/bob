@@ -43,49 +43,51 @@ function measure(bmp, part) {
   }
 
   // Erode so thin things (wires, the soft edge of a shadow) drop out and only the body is left. Holes inside the body
-  // (shiny ports, heat sinks) don't matter: the fit below uses the blob's outline.
+  // (shiny ports, heat sinks) don't matter: the fit below uses the blob's outline. A square erosion is done as a row
+  // pass then a column pass (same result, a fifth of the work); cells within r of the window edge always drop.
   const r = 2;
-  const morph = (src, rad, want) => {          // want 1 = erode (all set), 0 = dilate (any set)
-    const dst = new Uint8Array(gw * gh);
-    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-      let v = want;
-      for (let dy = -rad; dy <= rad && v === want; dy++) for (let dx = -rad; dx <= rad; dx++) {
-        const nx = gx + dx, ny = gy + dy;
-        const m = nx < 0 || ny < 0 || nx >= gw || ny >= gh ? 0 : src[ny * gw + nx];
-        if (m !== want) { v = 1 - want; break; }
-      }
-      dst[gy * gw + gx] = v;
-    }
-    return dst;
-  };
-  mask = morph(mask, r, 1);
+  const rows = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) for (let gx = r, run = 0; gx < gw - r; gx++) {
+    const k = gy * gw + gx;
+    if (gx === r) { run = 0; for (let d = -r; d <= r; d++) run += mask[k + d]; } else run += mask[k + r] - mask[k - r - 1];
+    rows[k] = run === 2 * r + 1 ? 1 : 0;
+  }
+  mask = new Uint8Array(gw * gh);
+  for (let gx = r; gx < gw - r; gx++) for (let gy = r, run = 0; gy < gh - r; gy++) {
+    const k = gy * gw + gx;
+    if (gy === r) { run = 0; for (let d = -r; d <= r; d++) run += rows[k + d * gw]; } else run += rows[k + r * gw] - rows[k - (r + 1) * gw];
+    mask[k] = run === 2 * r + 1 ? 1 : 0;
+  }
 
   // Largest connected blob.
-  const label = new Int32Array(gw * gh);
-  let best = null;
-  const stack = [];
+  const label = new Int32Array(gw * gh), stack = new Int32Array(gw * gh);
+  let bestN = 0, bestSize = 0;
   for (let s = 0, n = 0; s < mask.length; s++) {
     if (!mask[s] || label[s]) continue;
     n++;
-    const cells = [];
-    stack.push(s); label[s] = n;
-    while (stack.length) {
-      const c = stack.pop();
-      cells.push(c);
-      const cx = c % gw, cy = (c - cx) / gw;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
-        const k = ny * gw + nx;
-        if (mask[k] && !label[k]) { label[k] = n; stack.push(k); }
-      }
+    let top = 0, size = 0;
+    stack[top++] = s; label[s] = n;
+    while (top) {
+      const c = stack[--top], cx = c % gw;
+      size++;
+      if (cx + 1 < gw && mask[c + 1] && !label[c + 1]) { label[c + 1] = n; stack[top++] = c + 1; }
+      if (cx > 0 && mask[c - 1] && !label[c - 1]) { label[c - 1] = n; stack[top++] = c - 1; }
+      if (c + gw < mask.length && mask[c + gw] && !label[c + gw]) { label[c + gw] = n; stack[top++] = c + gw; }
+      if (c >= gw && mask[c - gw] && !label[c - gw]) { label[c - gw] = n; stack[top++] = c - gw; }
     }
-    if (!best || cells.length > best.length) best = cells;
+    if (size > bestSize) { bestSize = size; bestN = n; }
   }
-  if (!best || best.length < 40 || best.length > 0.7 * gw * gh) return null;
+  if (bestSize < 40 || bestSize > 0.7 * gw * gh) return null;
 
   // The tightest rectangle around the blob's convex hull: exact for boards and cases, whatever is printed on them.
-  const pts = best.map((c) => [c % gw, Math.floor(c / gw)]).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  // The hull only needs the first and last cell of the blob in each row.
+  const pts = [];
+  for (let gy = 0; gy < gh; gy++) {
+    let lo = -1, hi = -1;
+    for (let gx = 0; gx < gw; gx++) if (label[gy * gw + gx] === bestN) { if (lo < 0) lo = gx; hi = gx; }
+    if (lo >= 0) { pts.push([lo, gy]); if (hi !== lo) pts.push([hi, gy]); }
+  }
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
   const cross = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
   const chain = (list) => {
     const h = [];

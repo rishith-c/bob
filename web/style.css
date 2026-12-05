@@ -10,7 +10,9 @@
   --line-2: rgba(0, 0, 0, 0.13);
   --fill: rgba(0, 0, 0, 0.045);
   --fill-2: rgba(0, 0, 0, 0.08);
-  --material: rgba(255, 255, 255, 0.88);
+  --material: rgba(255, 255, 255, 0.94);
+  --scrim: rgba(246, 246, 245, 0.92);
+  --text-shadow: none;
   --lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
   --shadow: rgba(0, 0, 0, 0.14);
   --floor: #E7E6E3;
@@ -32,7 +34,9 @@
     --line-2: rgba(255, 255, 255, 0.15);
     --fill: rgba(255, 255, 255, 0.06);
     --fill-2: rgba(255, 255, 255, 0.11);
-    --material: rgba(24, 24, 24, 0.76);
+    --material: rgba(26, 25, 24, 0.9);
+    --scrim: rgba(12, 11, 10, 0.82);
+    --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 22px rgba(0, 0, 0, 0.5);
     --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
     --shadow: rgba(0, 0, 0, 0.55);
     --floor: #262626;
@@ -50,7 +54,9 @@ body.dusk {
   --line-2: rgba(255, 255, 255, 0.15);
   --fill: rgba(255, 255, 255, 0.06);
   --fill-2: rgba(255, 255, 255, 0.11);
-  --material: rgba(24, 24, 24, 0.76);
+  --material: rgba(26, 25, 24, 0.9);
+  --scrim: rgba(12, 11, 10, 0.82);
+  --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 22px rgba(0, 0, 0, 0.5);
   --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.35);
   --shadow: rgba(0, 0, 0, 0.55);
   --floor: #262626;
@@ -110,8 +116,6 @@ svg { display: block; }
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--material);
-  -webkit-backdrop-filter: blur(20px) saturate(110%);
-  backdrop-filter: blur(20px) saturate(110%);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 12px;
   color: var(--ink-2);
@@ -130,8 +134,6 @@ svg { display: block; }
   border-radius: 16px;
   overflow: hidden;
   background: var(--material);
-  -webkit-backdrop-filter: blur(24px) saturate(110%);
-  backdrop-filter: blur(24px) saturate(110%);
   transform: translateX(-50%) scale(0.96);
   opacity: 0;
   visibility: hidden;
@@ -233,8 +235,6 @@ body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .li
   padding: 5px 9px;
   border-radius: 8px;
   background: rgba(22, 22, 22, 0.56);
-  -webkit-backdrop-filter: blur(20px) saturate(110%);
-  backdrop-filter: blur(20px) saturate(110%);
   color: rgba(255, 255, 255, 0.92);
   font-size: 12px;
   line-height: 1.35;
@@ -242,30 +242,40 @@ body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .li
 .chip:empty, .live:not([data-cam="on"]) .chip,
 body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"]) .chip { display: none; }
 
-/* Bob and his line are one group, low and centered: Bob above it while planning, beside it after that. */
+/* One caption, low and centred, as plain text on a soft scrim (body::after). Bob is pinned in the bottom-left
+   corner in every phase: he never moves with the caption, and never covers the bench. */
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(46vh, 380px);
+  background: linear-gradient(to top, var(--scrim) 0%, var(--scrim) 22%,
+    color-mix(in srgb, var(--scrim) 55%, transparent) 55%, color-mix(in srgb, var(--scrim) 18%, transparent) 80%, transparent 100%);
+  pointer-events: none;
+}
+/* Over the full-bleed bench photo the caption needs a deeper floor of shade to stay readable. */
+body:is([data-phase="inventory"], [data-phase="build"], [data-phase="done"])::after { height: min(60vh, 520px); }
 .group {
   position: fixed;
   z-index: 5;
-  left: 50%;
-  bottom: 88px;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  bottom: 84px;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  justify-content: center;
   pointer-events: none;
 }
 .group > * { pointer-events: auto; }
-body:not([data-phase="plan"]) .group { flex-direction: row; align-items: flex-end; gap: 0; }
-/* After planning the caption is centred on the window, in line with the camera; Bob stands just off its left edge. */
-body:not([data-phase="plan"]) .bob { position: absolute; right: calc(100% + 12px); bottom: 0; }
 .bob {
-  position: relative;
-  flex: none;
-  width: 200px;
-  height: 236px;
+  position: fixed;
+  left: 24px;
+  bottom: 14px;
+  width: 150px;
+  height: 177px;
 }
-body:not([data-phase="plan"]) .bob { width: 112px; height: 134px; margin-bottom: 4px; }
 /* Contact shadow on the floor; it stays put when Bob hops. */
 .bob::after {
   content: "";
@@ -306,32 +316,16 @@ body:not([data-phase="plan"]) .bob { width: 112px; height: 134px; margin-bottom:
 .bob[data-state="paused"] .bob-body { animation-duration: 6s; }
 .bob[data-state="paused"] .blink { animation: none; transform: scaleY(0.22); transition: transform 300ms var(--ease); }
 
-/* Captions: low and centered, readable with the sound off. */
+/* Captions: plain text, low and centred, readable with the sound off. No card. */
 .caption {
-  position: relative;
   width: max-content;
-  max-width: min(720px, calc(100vw - 300px));
+  max-width: min(760px, calc(100vw - 400px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 28px 16px;
-  border-radius: 22px;
   text-align: center;
-  isolation: isolate;
+  text-shadow: var(--text-shadow);
 }
-/* The vibrancy panel is its own layer, so it can reshape smoothly around new text (app.js reshape()). */
-.caption::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--material);              /* keeps captions readable over the 3D world */
-  -webkit-backdrop-filter: blur(30px) saturate(110%);    /* low saturation: the wood must not tint the panel cream */
-  backdrop-filter: blur(30px) saturate(110%);
-  box-shadow: inset 0 0 0 1px var(--line), var(--lift);
-}
-body[data-phase="plan"] .caption { max-width: min(720px, calc(100vw - 96px)); }
 .progress { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 body:not([data-phase="build"]) .progress { display: none; }
 .bar { width: 120px; height: 2px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
@@ -354,6 +348,21 @@ body:not([data-phase="build"]) .progress { display: none; }
 body[data-phase="build"] #line, body:not([data-phase="build"]) #step { display: none; }
 .line.swap { animation: step-in 380ms var(--spring); }
 @keyframes step-in { from { transform: translateY(6px); } to { transform: none; } }   /* no fade: text is full contrast at once */
+/* Bob's recap at the end: a quiet note above his last line, not a dialog. */
+.recap {
+  margin: 0 0 16px;
+  max-width: 560px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--material);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.45;
+  text-shadow: none;
+  text-wrap: pretty;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18);
+}
+.recap[hidden] { display: none; }
 .seen {
   margin: 8px 0 0;
   max-width: 600px;
@@ -382,8 +391,6 @@ body[data-phase="build"] #primary-action, #primary-action:empty { display: none;
   border: 0;
   border-radius: 999px;
   background: var(--material);
-  -webkit-backdrop-filter: blur(20px) saturate(110%);
-  backdrop-filter: blur(20px) saturate(110%);
   box-shadow: inset 0 0 0 1px var(--line-2);
   font-size: 13px;
   font-weight: 500;
@@ -415,8 +422,6 @@ body[data-phase="build"] #primary-action, #primary-action:empty { display: none;
   padding: 5px;
   border-radius: 999px;
   background: var(--material);
-  -webkit-backdrop-filter: blur(24px) saturate(110%);
-  backdrop-filter: blur(24px) saturate(110%);
   box-shadow: inset 0 0 0 1px var(--line), var(--lift);
   pointer-events: auto;
 }
@@ -447,13 +452,20 @@ body[data-phase="build"] #primary-action, #primary-action:empty { display: none;
 .ctl[data-state]:not([data-state="on"]) .waves { opacity: 0; }
 .ctl-label:empty { display: none; }
 /* Push to talk: the mic fills with ink and a soft ring follows your voice. */
-#mic[data-talking="true"] {
-  background: var(--ink);
-  color: var(--paper);
-  box-shadow: 0 0 0 calc(2px + var(--level, 0) * 9px) var(--fill-2);
-  transform: scale(1.06);
-  transition: background-color 150ms var(--ease), color 150ms var(--ease), transform 220ms var(--spring), box-shadow 90ms linear;
+#mic { position: relative; isolation: isolate; }
+#mic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--fill-2);
+  opacity: 0;
+  transform: scale(calc(1.08 + var(--level, 0) * 0.5));
+  transition: opacity 150ms var(--ease), transform 90ms linear;
 }
+#mic[data-talking="true"] { background: var(--ink); color: var(--paper); }
+#mic[data-talking="true"]::after { opacity: 1; }
 #pause .play-glyph, #pause[aria-pressed="true"] .pause-glyph { display: none; }
 #pause[aria-pressed="true"] .play-glyph { display: block; }
 

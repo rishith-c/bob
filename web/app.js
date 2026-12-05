@@ -12,43 +12,13 @@ const label = (el, text) => { const l = el.querySelector?.('.ctl-label'); if (l)
 function swapIn(el) {                                // new text rises into place
   if (el.animate && !calm()) {
     el.getAnimations().forEach((x) => x.cancel());
-    // starts once the panel has mostly reshaped (reshape(), 560 ms), so text never shows outside the panel
-    el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 380, delay: 150, easing: SPRING, fill: 'backwards' });
+    el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 420, easing: SPRING });
   } else { cls(el, 'swap', false); void el.offsetWidth; cls(el, 'swap', true); }
 }
 
-// ---- UI: one continuous move. Nothing jumps between layouts: Bob glides to his new place (FLIP), and the
-// caption's panel reshapes from where it was drawn to where it now sits, even when interrupted mid-move.
 const SPRING = 'cubic-bezier(0.34, 1.22, 0.64, 1)';
 const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-let panelAt = null;                                    // the caption's layout box when its panel last settled
-function reshape() {
-  const g = $('guide');
-  if (!g?.animate || calm()) return;
-  const b = g.getBoundingClientRect(), a = panelAt;
-  panelAt = b;
-  if (!a || !b.width) return;
-  const cs = getComputedStyle(g, '::before'), n = (v) => parseFloat(v) || 0;   // mid-animation, start from here
-  const top = a.top + n(cs.top) - b.top, left = a.left + n(cs.left) - b.left;
-  const right = b.right - (a.right - n(cs.right)), bottom = b.bottom - (a.bottom - n(cs.bottom));
-  g.getAnimations({ subtree: true }).forEach((x) => x.effect?.pseudoElement === '::before' && x.cancel());
-  if (Math.max(Math.abs(top), Math.abs(left), Math.abs(right), Math.abs(bottom)) < 1) return;
-  g.animate([{ inset: `${top}px ${right}px ${bottom}px ${left}px` }, { inset: '0px' }],
-    { duration: 560, easing: SPRING, pseudoElement: '::before' });
-}
-function glide(el, change) {                           // FLIP: measure, change the layout, play the difference
-  if (!el?.animate || calm()) return change();
-  const a = el.getBoundingClientRect();
-  el.getAnimations().forEach((x) => x.cancel());
-  change();
-  const b = el.getBoundingClientRect();
-  if (!a.width || !b.width) return;
-  const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
-  el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${a.width / b.width})` }, { transform: 'none' }],
-    { duration: 640, easing: SPRING });
-}
-if (typeof ResizeObserver === 'function') new ResizeObserver(reshape).observe($('guide'));
 
 // ---- UI lane (rishith/claude): Bob's face ---------------------------------------------------------------
 // setBobState('idle'|'listening'|'thinking'|'speaking'|'looking'|'unsure'|'paused'|'happy').
@@ -74,22 +44,16 @@ function stopLevels() { if (levelLoop) cancelAnimationFrame(levelLoop); levelLoo
 
 // ---- Voice lane (Varun): captions always, audio through the page when voice is live ------------------------
 // Bob's line goes in the big caption: #step during the build, #line in the other phases.
-// The panel hugs the text: balanced lines leave empty margins, so size the line to its widest row.
-function hug(el) {
-  if (!el?.style || typeof document.createRange !== 'function') return;
-  el.style.width = '';
-  cls(el, 'long', el.textContent.length > 90);
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  const w = Math.max(0, ...[...r.getClientRects()].map((x) => x.width));
-  if (w) el.style.width = `${Math.ceil(w) + 2}px`;
-}
-if (typeof addEventListener === 'function') addEventListener('resize', () => { hug($('line')); hug($('step')); });
+// Long lines get a smaller size so the caption stays two or three lines.
+function fit(el) { cls(el, 'long', (el.textContent || '').length > 90); }
+const lower = (t) => String(t).replace(/^\w/, (c) => c.toLowerCase());   // "Two-wheel rover" inside a sentence
 function caption(text) {
   const el = phase === 'build' ? $('step') : $('line');
-  el.textContent = text;                              // always readable with the sound off
-  hug(el);
-  swapIn(el);
+  if (el.textContent !== text) {                      // a streamed line already showing isn't re-animated
+    el.textContent = text;                            // always readable with the sound off
+    fit(el);
+    swapIn(el);
+  }
   cls($('bob'), 'unsure', false);
 }
 async function say(text) { caption(text); await speak(text); }
@@ -820,7 +784,7 @@ function render() {
   $('next').title = $('next').textContent === 'Continue anyway' ? 'Continue without visual confirmation'
     : stream && steps[i]?.id !== 'power' ? 'Check this step, then continue' : 'Confirm this step and continue';
   $('next').setAttribute('aria-label', checkingNext ? 'Checking the current step' : $('next').title);
-  $('primary-action').textContent = { plan: plan ? 'Help me build it' : 'Build a robot chassis', layout: 'Check my parts', inventory: heldStart ? 'I’m ready' : 'Start building', done: 'Start over' }[phase] || '';
+  $('primary-action').textContent = { plan: plan ? `Build the ${lower(plan.title)}` : spoke ? '' : 'Build a robot chassis', layout: 'Check my parts', inventory: heldStart ? 'I’m ready' : 'Start building', done: 'Start over' }[phase] || '';
   if (steps.length) {
     $('progress-text').textContent = `${i + 1} of ${steps.length}`;
     ($('progress-fill').style ??= {}).width = `${((i + 1) / steps.length) * 100}%`;
@@ -829,7 +793,7 @@ function render() {
 
 // ---- UI: the guided flow (plan -> layout -> inventory -> build -> done) ------------------------------------
 // The brain (window.bob.ask) drives it. Without bob.ask, or if it fails, a scripted demo from demo/steps.json runs.
-let phase = 'plan', plan = null, thinking = false, demoSteps = [];
+let phase = 'plan', plan = null, thinking = false, demoSteps = [], spoke = false;   // spoke: the maker has asked for something
 const SAMPLE = '../demo/assets/overhead-sample.jpg';
 function sampleBenchPath() {
   return plan?.parts?.some(p => /raspberry|pi[- ]?5/i.test(String(p?.id || p)))
@@ -863,11 +827,26 @@ function setPhase(p) {
   if (p === phase) return;
   phase = p;
   if (p === 'plan') sampleBuild = false;
-  glide($('bob'), () => data(document.body, 'phase', p));
-  reshape();
+  data(document.body, 'phase', p);
   window.bobTwin?.setPhase(p);
-  if (p === 'done') window.bobMascot?.celebrate?.();
+  if (p === 'done') { window.bobMascot?.celebrate?.(); recap(); } else { recapFor++; $('recap').hidden = true; }
   render();
+}
+// At the end Bob gives a short recap: what the maker got right alone, and what to try alone next time.
+let recapFor = 0;
+async function recap() {
+  const el = $('recap'), id = ++recapFor;
+  el.hidden = true;
+  if (sampleBuild || !window.bob.ask) return;
+  try {
+    const r = await window.bob.ask({ text: 'give the recap' });
+    if (id !== recapFor || phase !== 'done' || !r?.say || r.simulated) return;
+    el.textContent = r.say;
+    el.hidden = false;
+    swapIn(el);
+    await speechDone;                                   // after his done line
+    if (id === recapFor && phase === 'done' && !paused) speak(r.say);
+  } catch { /* no recap, the done line stands */ }
 }
 
 function scripted({ text, image }) {
@@ -894,17 +873,19 @@ async function brain(req) {
   return scripted(req);
 }
 
-async function talk(text) {
+async function talk(text, next = false) {
   if (paused || thinking) return;
   thinking = true;
+  spoke = true;
   early = null;
   stopSpeaking();
-  $('seen').textContent = `\u201C${text}\u201D`;             // the maker's words stay on screen while Bob thinks
+  $('seen').textContent = next ? '' : `\u201C${text}\u201D`;   // the maker's words stay on screen while Bob thinks
   setBobState('thinking');
   render();
   const r = await brain({ text });
   if (phase !== 'build' || !r.say) $('seen').textContent = '';
   thinking = false;
+  if (next && (r.simulated || !r.say)) { render(); return advanceStep(true); }   // no brain: follow the plan
   render();                                            // buttons come back the moment the reply lands
   await apply(r);
   render();
@@ -939,23 +920,28 @@ async function runInventory() {
 // Live tracking: once inventory has run and the camera is live, about 8 times a second the frame goes to
 // bob.track (exact x, y, angle; no AI) and the twin follows the real parts. A tick is skipped while the last call
 // is still out, nothing runs while the window is hidden, and it idles whenever the camera is off.
-let lastSeen = null, trackScale, trackBusy = false, trackWorker = null;
-function grab(v, width, height) {                      // RGBA bytes, read off the main thread (track-worker.js)
+let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackCanvas = null;
+function grab(v, width, height, seen) {                // poses refined in track-worker.js (main/pose.js), off the main thread
   trackWorker ??= new Worker('track-worker.js');
-  return createImageBitmap(v, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' }).then((bitmap) =>
-    new Promise((done) => {
-      trackWorker.onmessage = (e) => done(e.data);
-      trackWorker.postMessage({ bitmap, width, height }, [bitmap]);
-    }));
+  if (trackCanvas?.width !== width || trackCanvas.height !== height) trackCanvas = new OffscreenCanvas(width, height);
+  const x = trackCanvas.getContext('2d');              // GPU-backed: drawImage + read is ~3 ms at 1280 wide
+  x.drawImage(v, 0, 0, width, height);
+  const data = x.getImageData(0, 0, width, height).data.buffer;
+  return new Promise((done) => {
+    trackWorker.onmessage = (e) => done(e.data);
+    trackWorker.postMessage({ data, width, height, seen }, [data]);
+  });
 }
 async function trackTick() {
   const v = $('camera');
-  if (trackBusy || !lastSeen || !stream || !window.bob.track || document.hidden || !v.videoWidth) return;
+  if (trackBusy || !lastSeen || !stream || document.hidden || !v.videoWidth) return;
   trackBusy = true;
   try {
     const w = 1280, h = Math.round(1280 * v.videoHeight / v.videoWidth);
-    const f = await grab(v, w, h);
-    const r = await window.bob.track({ data: new Uint8ClampedArray(f.data), width: f.width, height: f.height, seen: lastSeen });
+    let r = await grab(v, w, h, lastSeen);
+    if (r?.data && window.bob.track) {               // pose.js didn't load in the worker: measure in main over IPC
+      r = await window.bob.track({ data: new Uint8ClampedArray(r.data), width: r.width, height: r.height, seen: lastSeen });
+    }
     if (r?.seen && stream) {
       lastSeen = r.seen;
       if (r.scale !== undefined) trackScale = r.scale;
@@ -963,7 +949,7 @@ async function trackTick() {
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
 }
-if (typeof setInterval === 'function') setInterval(trackTick, 125);
+if (typeof setInterval === 'function') setInterval(trackTick, 1000 / 15);
 window.bobDebug = { get seen() { return lastSeen; }, get scale() { return trackScale; } }; // read by tools/twincheck.py
 
 async function apply(r, fromImage = false) {
@@ -990,8 +976,8 @@ async function apply(r, fromImage = false) {
     else if (action === 'next_step') i = Math.min(steps.length - 1, i + 1);
     return showStep(r.say);
   }
-  if (phase === 'build' && r.say) { $('seen').textContent = r.say; voice(r.say); }   // keep the step on screen
-  else if (r.say) { caption(r.say); voice(r.say); } else { early = null; settleBob(); }
+  if (r.say) { caption(r.say); voice(r.say); } else { early = null; settleBob(); }
+  if (phase === 'build' && r.say && steps[i]) $('seen').textContent = steps[i].say;   // Bob's words big, the step below
   if (action === 'inventory' && !fromImage) runInventory();
 }
 
@@ -1001,9 +987,8 @@ function showStep(line) {
   render();
   $('seen').textContent = '';
   window.bobTwin?.playStep(steps[i]);
-  $('step').textContent = line || steps[i].say;      // the brain's hint, which gets shorter as the maker improves
-  hug($('step'));
-  swapIn($('step'));
+  const text = line || steps[i].say;                 // the brain's hint, which gets shorter as the maker improves
+  if ($('step').textContent !== text) { $('step').textContent = text; fit($('step')); swapIn($('step')); }
   cls($('bob'), 'unsure', false);
   voice(line || steps[i].say);
 }
@@ -1041,10 +1026,10 @@ function advanceStep(local = false) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
   window.bobMascot?.react?.('nod');                    // Bob acknowledges the step you just finished
-  if (!sampleBuild && !local && window.bob.ask) return talk('Done with this step.');   // the brain shortens the next hint
+  if (!sampleBuild && !local && window.bob.ask) return talk('done, next step', true);   // Bob's brain says the next step
   if (i < steps.length - 1) { i++; return showStep(); }
   setPhase('done');
-  say('That is the whole chassis. Check every screw yourself before you connect the battery.');
+  say(`That's the whole ${lower(plan?.title || 'build')}. Check every screw yourself before you connect the battery.`);
 }
 
 // Bob looks while vision works, then tilts his head and asks when he is not sure.
@@ -1072,7 +1057,7 @@ $('primary-action').onclick = () => {
   if (phase === 'plan') talk(plan ? 'Help me build it.' : 'I want to build a small robot chassis.');
   else if (phase === 'layout') runInventory();
   else if (phase === 'inventory') heldStart ? confirmBefore() : talk('The parts are ready. Start the build.');
-  else if (phase === 'done') { plan = null; lastSeen = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
+  else if (phase === 'done') { plan = null; spoke = false; lastSeen = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
 };
 $('seen').setAttribute('aria-live', 'polite');
 $('mute').onclick = () => { muted = !muted; if (muted) stopSpeaking(); render(); };
@@ -1124,7 +1109,7 @@ $('ask-send').disabled = true;
 window.bob.onSay?.((line) => {
   if (!thinking || !line) return;
   if ((phase === 'inventory' && beforeFor !== planKey()) || heldStart) return;   // #11: this may be step 1, which waits for Before you start
-  if (phase === 'build') $('seen').textContent = line; else caption(line);
+  caption(line);
   early = line;
   speak(line);
 });
