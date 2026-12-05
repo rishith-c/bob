@@ -941,9 +941,11 @@ async function brain(req) {
   return scripted(req);
 }
 
+let talkingNext = false, offlineBrain = false;     // offlineBrain: the last reply came from the offline script
 async function talk(text, next = false) {
   if (paused || thinking) return;
   thinking = true;
+  talkingNext = next;
   spoke = true;
   early = null;
   stopSpeaking();
@@ -952,6 +954,7 @@ async function talk(text, next = false) {
   render();
   const r = await brain({ text });
   thinking = false;
+  offlineBrain = !!r.simulated;
   if (paused) { render(); return; }                   // paused while Bob thought: drop the late reply
   if (phase !== 'build' || !r.say) $('seen').textContent = '';
   if (next && (r.simulated || !r.say)) { render(); return advanceStep(true); }   // no brain: follow the plan
@@ -1289,6 +1292,7 @@ $('ask-send').disabled = true;
 // The brain streams its line before ask() resolves: show it as soon as it arrives.
 window.bob.onSay?.((line) => {
   if (!thinking || !line) return;
+  if (talkingNext && offlineBrain && phase === 'build') return;   // offline, the plan says the step (maybe its short form): don't speak the full line first
   if ((phase === 'inventory' && beforeFor !== planKey()) || heldStart) return;   // #11: this may be step 1, which waits for Before you start
   caption(line);
   early = line;
