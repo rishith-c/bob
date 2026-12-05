@@ -1214,18 +1214,18 @@ async function nextStep({ skip = false } = {}) {
   }
   stepOverride = null;
   if (skip || override) rightInARow = 0;             // the maker went past a check Bob couldn't confirm
-  return advanceStep(skip || override);
+  return advanceStep(skip || override, !(skip || override));
 }
 // Demo lane (mario): with no brain to shorten hints, the plan does it. After three steps in a row confirmed with
 // Next, Bob says a step's short form when it has one (demo/steps.json "short"); safety steps have none.
 let rightInARow = 0;
 function hintFor(step) { return (rightInARow >= 3 && step.short) || step.say; }
-function advanceStep(local = false) {
+function advanceStep(local = false, countSuccess = true) {
   // An explicit override follows the known plan immediately; it must not ask the
   // same model to confirm the maker's override again.
   window.bobMascot?.react?.('nod');                    // Bob acknowledges the step you just finished
   if (!sampleBuild && !local && window.bob.ask) return talk('done, next step', true);   // Bob's brain says the next step
-  if (i < steps.length - 1) { i++; rightInARow++; return showStep(); }
+  if (i < steps.length - 1) { i++; if (countSuccess) rightInARow++; return showStep(); }
   setPhase('done');
   say(`That's the whole ${lower(plan?.title || 'build')}. When you're done testing, unplug the motor power first, then the board.`);
 }

@@ -347,6 +347,20 @@ test('explicit sample build follows the full flow without invoking the model or 
   assert.equal(calls, 0);
 });
 
+test('skipping a sample step requires three new confirmations before shorter hints', async () => {
+  const app = await page();
+  app.elements.get('vision-demo-start').click();
+  await app.run('brain({image:"sample"}).then(r=>apply(r,true))');
+  await app.run('talk("Start building")');
+  await app.run('confirmBefore()');
+  await app.run('nextStep({skip:true})');
+  await app.run('nextStep()');
+  await app.run('nextStep()');
+  assert.equal(app.elements.get('step').textContent, steps[3].say);
+  await app.run('nextStep()');
+  assert.equal(app.elements.get('step').textContent, steps[4].short);
+});
+
 test('late inventory cannot change the plan or twin after pause or camera shutdown', async () => {
   for (const action of ['$("pause").click()', 'stopCamera()']) {
     let finish;
