@@ -1124,6 +1124,7 @@ async function runInventory() {
 // Live tracking: once inventory has run and the camera is live, about 8 times a second the frame goes to
 // bob.track (exact x, y, angle; no AI) and the twin follows the real parts. A tick is skipped while the last call
 // is still out, nothing runs while the window is hidden, and it idles whenever the camera is off.
+let trackAt = 0, trackMs = 1000 / 15;
 let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackStream = null, trackingRevision = 0;
 function grab(v, width, seen) {                       // poses refined in track-worker.js (main/pose.js), off the main thread
   trackWorker ??= new Worker('track-worker.js');
@@ -1167,10 +1168,13 @@ async function trackTick() {
     if (r?.seen && current()) {
       // A part lost for 2 s while another of the same kind is in plain view is that same part, moved: drop the stale copy.
       // A part never jumps off the bench (onto a hand, a sleeve, the laptop beside it): such a find keeps the last pose.
-      const before = lastSeen;
+      const before = lastSeen, t = Date.now();
+      if (trackAt) trackMs += (Math.min(t - trackAt, 500) - trackMs) * 0.1;   // ticks now come per camera frame
+      trackAt = t;
+      const gone = Math.max(30, Math.round(2000 / trackMs));               // 2 s, in ticks
       r.seen = r.seen.map((p, k) => (before[k] && before[k].id === p.id && offBench(p) && !offBench(before[k])
         ? { ...before[k], measured: false, lost: (before[k].lost || 0) + 1 } : p));
-      lastSeen = r.seen.filter((p) => !(p.lost >= 30 && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
+      lastSeen = r.seen.filter((p) => !(p.lost >= gone && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
       if (r.fresh && !calibrating && !offBench(r.fresh)) spot(r.fresh);
@@ -1248,7 +1252,15 @@ async function spot(box) {
     }
   } catch { /* the next fresh box tries again */ } finally { spotBusy = false; }
 }
-if (typeof setInterval === 'function') setInterval(trackTick, 1000 / 15);
+if (typeof setInterval === 'function') setInterval(trackTick, 1000 / 15);   // backstop: runs even when no frame is drawn
+// Track every new camera frame as soon as the last one is done, instead of waiting for the 15 Hz timer: the twin
+// follows a moved part a frame or two after it moves. trackBusy keeps one in flight.
+(function trackEveryFrame() {
+  const v = typeof document === 'object' && $('camera');
+  if (!v?.requestVideoFrameCallback) return;
+  const next = () => { trackTick(); v.requestVideoFrameCallback(next); };
+  v.requestVideoFrameCallback(next);
+})();
 window.bobDebug = { get seen() { return lastSeen; }, get scale() { return trackScale; } }; // read by tools/twincheck.py
 
 async function apply(r, fromImage = false) {

@@ -20,6 +20,7 @@ async function page(options = {}) {
     click() { if (this.disabled) return; for (const fn of this.listeners.click || []) fn(); this.onclick?.(); },
     async play() {},
     replaceChildren(...children) { this.options = children; this.value = children.find(c => c.selected)?.value || ''; },
+    ...(options.frames && { requestVideoFrameCallback(fn) { options.frames.push(fn); } }),
   });
   const track = { readyState: 'live', muted: false, stop() { this.readyState = 'ended'; },
     getSettings: () => ({ deviceId: 'brio' }) };
@@ -628,4 +629,21 @@ test('a reply with a view moves the twin\u2019s camera and leaves the step alone
   assert.equal(app.run('phase'), 'build');
   assert.equal(app.run('seat'), 'left');
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(window.calls)')), [['focus', 'pca9685:SDA'], ['viewer', 90], ['reset']]);
+});
+
+test('tracking runs on every new camera frame, one tick in flight at a time', async () => {
+  const pool = workers(), frames = [];
+  const app = await page({ Worker: pool.Worker, frames });
+  assert.equal(frames.length, 1);                         // armed on the camera element at load
+  await app.run('toggleCamera()');
+  app.run('setPhase("inventory"); lastSeen = [{id:"initial-part"}]');
+  frames.shift()();                                       // a frame arrives: a tick starts and the next frame is awaited
+  assert.equal(frames.length, 1);
+  assert.equal(app.run('trackBusy'), true);
+  frames.shift()();                                       // a frame while the tick is in flight starts no second one
+  assert.equal(pool.instances.length, 1);
+  pool.instances[0].onmessage({ data: { seen: [{ id: 'moved-part', x: 0.6 }] } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(app.run('lastSeen[0].id'), 'moved-part');
+  assert.equal(app.placements.at(-1)[0][0].x, 0.6);       // the twin is placed from that frame straight away
 });
