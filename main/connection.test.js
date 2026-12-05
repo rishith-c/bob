@@ -42,3 +42,23 @@ test('image fallback shares no frame and asks for confirmation instead of invent
     } } });
   assert.equal((await think({ image: 'private-frame' })).simulated, false);
 });
+
+test('BOB_OFFLINE=1 with Claude Code kept out: the real agent is never tried; the scripted demo answers, no network', async (t) => {
+  const saved = { env: process.env, fetch: global.fetch, WebSocket: global.WebSocket };
+  t.after(() => { process.env = saved.env; Object.assign(global, { fetch: saved.fetch, WebSocket: saved.WebSocket }); });
+  process.env = { ...saved.env, BOB_OFFLINE: '1', BOB_CLAUDE_PATH: require('path').join(require('os').tmpdir(), 'no-such-claude'),
+    ELEVENLABS_API_KEY: 'test-only-key', SUPABASE_URL: 'https://proj.supabase.co', BOB_TEAM_TOKEN: 'team-token-1234567890' };
+  delete process.env.BOB_BRAIN;
+  let net = 0;
+  global.fetch = async () => { net++; throw Error('no network in offline mode'); };
+  global.WebSocket = class { constructor() { net++; throw Error('no network in offline mode'); } };
+  const brain = require('./brain'), agent = require('./agent');
+  const agentAsk = t.mock.method(agent, 'ask');
+  const spoken = [];
+  const reply = await createThink({ brain, agent })({ text: 'Build a biped' }, text => spoken.push(text));
+  assert.equal(reply.simulated, true);
+  assert.ok(reply.say);
+  assert.deepEqual(spoken, [reply.say]);                // the demo line is spoken once
+  assert.deepEqual([net, agentAsk.mock.callCount()], [0, 0]);
+  brain.reset();
+});

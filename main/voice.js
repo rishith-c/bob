@@ -15,12 +15,15 @@
 //   ELEVENLABS_TTS_MODEL  optional, default eleven_v4_turbo (~100 ms latency); falls back to eleven_flash_v2_5
 //   ELEVENLABS_STT_MODEL  optional, default scribe_v3; falls back to scribe_v2
 //   ELEVENLABS_LANGUAGE   optional ISO code for speech to text, default en
+// BOB_OFFLINE=1 forces the simulated path (captions and typed input) even with keys or a gh login: no gh lookup, no
+// Supabase, no ElevenLabs, no network calls at all. The no-network fallback for the live demo.
 const API = 'https://api.elevenlabs.io/v1';
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';               // a premade stock voice, used only if no voice id is set
 const TTS_MODELS = () => unique([process.env.ELEVENLABS_TTS_MODEL, 'eleven_v4_turbo', 'eleven_flash_v2_5']);
 const STT_MODELS = () => unique([process.env.ELEVENLABS_STT_MODEL, 'scribe_v3', 'scribe_v2']);
 const unique = (xs) => [...new Set(xs.filter(Boolean))];
-const direct = () => !!process.env.ELEVENLABS_API_KEY;
+const offline = () => /^(1|true|yes)$/i.test(process.env.BOB_OFFLINE || '');
+const direct = () => !offline() && !!process.env.ELEVENLABS_API_KEY;
 const TEAM_PROJECT = 'https://dqqsnrliexruoyspxmnf.supabase.co';
 const supabaseUrl = () => (process.env.SUPABASE_URL ?? TEAM_PROJECT).replace(/\/+$/, '');
 
@@ -49,11 +52,12 @@ function githubToken() {
   }
   return ghToken;
 }
-const shared = () => !!(supabaseUrl() && (process.env.BOB_TEAM_TOKEN || githubToken()));
+const shared = () => !offline() && !!(supabaseUrl() && (process.env.BOB_TEAM_TOKEN || githubToken()));
 const live = () => shared() || direct();
 
 // Calls one of the team's Edge Functions. Throws on any failure so the caller can fall back.
 async function edge(name, body, contentType) {
+  if (offline()) throw new Error('offline (BOB_OFFLINE)');
   const headers = { 'Content-Type': contentType };
   if (process.env.BOB_TEAM_TOKEN) headers['x-bob-token'] = process.env.BOB_TEAM_TOKEN;
   else headers['x-bob-github'] = githubToken();
@@ -250,4 +254,4 @@ async function warm(lines = [], { slow = false } = {}) {
   return ready;
 }
 
-module.exports = { speak, listen, live, warm, spoken, pieces, edge, sharedReady: shared, _ghCandidates: ghCandidates, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };
+module.exports = { speak, listen, live, warm, spoken, pieces, edge, sharedReady: shared, offline, _ghCandidates: ghCandidates, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };

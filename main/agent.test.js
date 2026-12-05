@@ -30,7 +30,7 @@ class FakeSocket {
 beforeEach(() => {
   agent.reset();
   sockets = [];
-  process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_AGENT_ID: 'agent_test1234', SUPABASE_URL: '', GITHUB_TOKEN: '', BOB_TEAM_TOKEN: '' };
+  process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_AGENT_ID: 'agent_test1234', SUPABASE_URL: '', GITHUB_TOKEN: '', BOB_TEAM_TOKEN: '', BOB_OFFLINE: '' };
   global.WebSocket = FakeSocket;
   global.fetch = async (url) => {
     assert.match(String(url), /get-signed-url\?agent_id=agent_test1234$/);
@@ -91,6 +91,19 @@ test('no agent, no key, or a failure: null, so the scripted brain takes over', a
   global.fetch = async () => new Response('missing the permission convai_write', { status: 401 });
   assert.equal(await agent.ask({ text: 'hi' }), null);
   assert.equal(sockets.length, 0);
+});
+
+test('BOB_OFFLINE=1: no agent even with a key and a team token; no signed URL, no socket, null so the scripted brain answers', async () => {
+  Object.assign(process.env, { BOB_OFFLINE: '1', SUPABASE_URL: 'https://proj.supabase.co', BOB_TEAM_TOKEN: 'team-token-1234567890' });
+  let calls = 0;
+  global.fetch = async () => { calls++; return new Response(JSON.stringify({ signed_url: 'wss://example.test/x' }), { status: 200 }); };
+  reply = () => JSON.stringify({ say: 'Live agent.', phase: 'plan' });
+  assert.equal(agent.live(), false);
+  agent.warm();                                                         // the startup warm-up stays quiet too
+  assert.equal(await agent.ask({ text: 'I want to build a boat' }), null);
+  assert.deepEqual([calls, sockets.length], [0, 0]);
+  process.env.BOB_OFFLINE = '';                                         // unset: the agent is back, unchanged
+  assert.equal(agent.live(), true);
 });
 
 test('the parts in the plan bring the brain lane\'s datasheet facts and recipe with the next message, once', async () => {

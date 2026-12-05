@@ -48,6 +48,10 @@ Notes for the cut:
 
 ## Backup plan
 
+**The network or the room's wifi fails:** quit and restart fully offline. Bob runs the scripted demo, speaks with
+captions only, and labels itself "Demo mode":
+`BOB_OFFLINE=1 BOB_CLAUDE_PATH=/nonexistent npm start`
+
 **The camera fails** (no Brio, permission denied, black picture):
 - Pick the Brio again in the dock's camera menu, or click "Try again" in the camera panel.
 - Or click "Use sample bench" in the camera panel. "Check my parts" with no camera frame uses the bundled sample photo

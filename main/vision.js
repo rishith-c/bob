@@ -32,6 +32,7 @@ async function look(request = {}) {
     return demo(stepId, 'invalid camera frame');
   }
   const key = process.env.VISION_API_KEY;
+  if (/^(1|true|yes)$/i.test(process.env.BOB_OFFLINE || '')) return demo(stepId, 'offline (BOB_OFFLINE)');   // no network
   if (!key) return demo(stepId, 'vision key not configured');
   if (!current) return demo(stepId, 'unknown build step');
   if (current.id === 'power') {

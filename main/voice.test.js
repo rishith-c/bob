@@ -9,7 +9,7 @@ after(() => { global.fetch = saved.fetch; process.env = saved.env; });
 beforeEach(() => {
   voice._reset();
   process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_VOICE_ID: 'voice123' };
-  for (const k of ['ELEVENLABS_TTS_MODEL', 'ELEVENLABS_STT_MODEL', 'ELEVENLABS_LANGUAGE', 'SUPABASE_ANON_KEY', 'BOB_TEAM_TOKEN']) delete process.env[k];
+  for (const k of ['ELEVENLABS_TTS_MODEL', 'ELEVENLABS_STT_MODEL', 'ELEVENLABS_LANGUAGE', 'SUPABASE_ANON_KEY', 'BOB_TEAM_TOKEN', 'BOB_OFFLINE']) delete process.env[k];
   process.env.SUPABASE_URL = ''; process.env.GITHUB_TOKEN = '';   // no shared path unless a test turns it on; never runs gh
 });
 const mp3 = Buffer.from('ID3fake-mp3-bytes');
@@ -153,6 +153,35 @@ test('shared keys via GitHub: with no team token, the laptop GitHub login is sen
   assert.equal(req.url, 'https://dqqsnrliexruoyspxmnf.supabase.co/functions/v1/tts');
   assert.equal(req.init.headers['x-bob-github'], 'gho_test_only');
   assert.equal(req.init.headers['x-bob-token'], undefined);
+});
+
+test('BOB_OFFLINE=1: simulated even with a key, a GitHub login or a team token; no gh lookup, no network', async (t) => {
+  delete process.env.SUPABASE_URL; delete process.env.GITHUB_TOKEN;   // the team project, unlocked by running gh...
+  process.env.BOB_OFFLINE = '1';                                        // ...plus the direct key from beforeEach
+  let calls = 0;
+  global.fetch = async () => { calls++; return ok(mp3); };
+  const gh = t.mock.method(require('child_process'), 'execFileSync', () => 'gho_must_not_be_read');
+  for (const setup of [() => {}, useShared]) {
+    setup();
+    assert.equal(voice.live(), false);
+    assert.equal(voice.sharedReady(), false);               // so the agent and the assembly log stay off too
+    assert.deepEqual(await voice.speak({ text: 'Hello' }), { audio: null, simulated: true });
+    assert.deepEqual(await voice.listen({ audio: speech }), { text: null, simulated: true });
+    assert.equal(await voice.warm(['Hi.', 'Next.']), 0);
+    await assert.rejects(voice.edge('log', '{}', 'application/json'), /offline/);
+  }
+  assert.deepEqual([calls, gh.mock.callCount()], [0, 0]);
+});
+
+test('BOB_OFFLINE unset, empty or 0: the live path is unchanged', async () => {
+  global.fetch = async () => ok(mp3);
+  for (const v of [undefined, '', '0']) {
+    voice._reset();
+    if (v === undefined) delete process.env.BOB_OFFLINE; else process.env.BOB_OFFLINE = v;
+    assert.equal(voice.live(), true);
+    const r = await voice.speak({ text: 'Hi' });
+    assert.deepEqual([r.simulated, r.via], [false, 'direct']);
+  }
 });
 
 test('gh lookup: tries PATH first, then this platform\'s install locations only', () => {

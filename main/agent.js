@@ -46,7 +46,8 @@ let queue = Promise.resolve();
 let failures = 0;
 
 function voiceLib() { try { return require('./voice'); } catch { return null; } }
-const live = () => !!AGENT_ID() && !!(process.env.ELEVENLABS_API_KEY || voiceLib()?.sharedReady?.());
+// BOB_OFFLINE=1 (voice.js): never the agent, so connection.js falls through to the brain's scripted demo.
+const live = () => !voiceLib()?.offline?.() && !!AGENT_ID() && !!(process.env.ELEVENLABS_API_KEY || voiceLib()?.sharedReady?.());
 
 // A signed WebSocket URL for the agent: through Supabase when the team backend is there, else with a direct key.
 async function signedUrl() {

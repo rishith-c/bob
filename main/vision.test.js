@@ -77,3 +77,20 @@ test('vision boundary and failure handling', async (t) => {
     else assert.match(result.ask, /confirm/);
   }
 });
+
+test('BOB_OFFLINE=1 never calls the vision provider, even with a key', async () => {
+  const saved = { key: process.env.VISION_API_KEY, off: process.env.BOB_OFFLINE, fetch: global.fetch };
+  let calls = 0;
+  global.fetch = async () => { calls++; throw new Error('network'); };
+  process.env.VISION_API_KEY = 'test-only-key';
+  process.env.BOB_OFFLINE = '1';
+  try {
+    const image = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]).toString('base64');
+    const result = await look({ image, step: require('../demo/steps.json').find((s) => s.id === 'bracket') });
+    assert.equal(result.simulated, true);
+    assert.equal(calls, 0);
+  } finally {
+    for (const [k, v] of [['VISION_API_KEY', saved.key], ['BOB_OFFLINE', saved.off]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    global.fetch = saved.fetch;
+  }
+});
