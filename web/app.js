@@ -327,7 +327,7 @@ function stopMic() {
 // turns it on or off. Starting to talk stops Bob mid-sentence (barge-in).
 let recorder = null, recordStart = 0, holdTimer = 0, heldMic = false;
 const typingIn = (el) => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
-async function startTalking() {
+async function startTalking({ handsFree = false } = {}) {
   if (recorder || paused || typeof MediaRecorder === 'undefined') return;
   stopSpeaking();                                      // barge-in
   if (!micStream) { await startMic(); render(); }
@@ -336,23 +336,34 @@ async function startTalking() {
   const rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  rec.onstop = () => sendSpeech(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }), Date.now() - recordStart);
+  rec.onstop = () => {
+    if (rec.discard) return;                           // hands-free heard a noise, not speech
+    sendSpeech(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }), Date.now() - recordStart, handsFree);
+  };
+  rec.handsFree = handsFree;
   recorder = rec;
   recordStart = Date.now();
   rec.start();
   data($('mic'), 'talking', 'true');
+  if (handsFree) return;                               // hands-free shows "Listening" once it's sure it's speech
   setBobState('listening');
   $('seen').textContent = 'Listening…';
 }
-function stopTalking() {
+function stopTalking({ discard = false } = {}) {
   if (!recorder) return;
   const rec = recorder;
   recorder = null;
+  rec.discard = discard;
   data($('mic'), 'talking', 'false');
   if (rec.state !== 'inactive') rec.stop();
 }
-async function sendSpeech(blob, ms) {
+let hearing = false;                                   // a recording is being transcribed or answered
+async function sendSpeech(blob, ms, handsFree = false) {
   if (ms < 300 || blob.size < 800) { $('seen').textContent = ''; return settleBob(); }   // a tap, not speech
+  hearing = true;
+  try { await transcribe(blob, handsFree); } finally { hearing = false; }
+}
+async function transcribe(blob, handsFree) {
   $('seen').textContent = 'Got it…';
   setBobState('thinking');
   const audio = await new Promise((resolve) => {
@@ -364,7 +375,10 @@ async function sendSpeech(blob, ms) {
   let r = { text: null, simulated: true };
   try { r = await window.bob.listen({ audio, mime: blob.type }); } catch { /* falls through to the typed path */ }
   if (r.text == null) { $('seen').textContent = 'Voice input isn\'t available right now. Type it instead.'; return settleBob(); }
-  if (!r.text) { $('seen').textContent = 'I didn\'t catch that. Hold Space and try again.'; return settleBob(); }
+  if (!r.text) {                                      // hands-free: a cough or a chair, not a question, so stay quiet
+    $('seen').textContent = handsFree ? '' : 'I didn\'t catch that. Hold Space and try again.';
+    return settleBob();
+  }
   $('seen').textContent = '“' + r.text + '”';
   $('ask-input').value = r.text;                       // same route as typing: quick commands in the build, else the brain
   $('ask').requestSubmit();
@@ -379,6 +393,61 @@ window.addEventListener?.('blur', stopTalking);
 $('mic').addEventListener?.('pointerdown', () => { heldMic = false; holdTimer = later(() => { heldMic = true; startTalking(); }, 280); });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('mic').addEventListener?.(ev, () => { cancel(holdTimer); if (heldMic) stopTalking(); });
 $('mic').addEventListener?.('click', (e) => { if (heldMic) { heldMic = false; e.stopImmediatePropagation(); } }, true);   // a hold isn't a toggle
+
+// ---- Voice lane (varun/claude): hands-free. With the mic on, just talk: Bob notices speech, records until you pause,
+// then answers. It tracks the room's noise floor, so a fan or a hum doesn't count as talking. It doesn't listen while
+// Bob is talking (his own voice would trigger it) or thinking; hold Space to cut him off instead.
+const VAD = { tick: 50, minLevel: 0.012, ratio: 2.6, sure: 250, endSilence: 900, maxMs: 15000, echoMs: 450 };
+let vad = null;
+function vadLevel() {
+  vad.analyser.getFloatTimeDomainData(vad.buf);
+  let sum = 0;
+  for (const v of vad.buf) sum += v * v;
+  return Math.sqrt(sum / vad.buf.length);
+}
+function vadTick() {
+  if (!micStream) { if (vad) { vad.source.disconnect(); vad = null; } return; }
+  if (!vad || vad.stream !== micStream) {              // the mic just came on (or changed): listen to it
+    try {
+      audioCtx ??= new AudioContext();
+      const source = audioCtx.createMediaStreamSource(micStream), analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);                         // not to the speakers
+      vad?.source.disconnect();
+      vad = { stream: micStream, source, analyser, buf: new Float32Array(1024), floor: 0.006, loudMs: 0, quietMs: 0, quietUntil: 0 };
+      audioCtx.resume?.();
+      if (!$('seen').textContent) $('seen').textContent = 'Mic on. Just talk, and Bob answers when you pause.';
+    } catch { return; }
+  }
+  const now = Date.now(), level = vadLevel();
+  const busy = paused || thinking || hearing || playing || $('bob').dataset?.state === 'speaking';
+  if (busy) vad.quietUntil = now + VAD.echoMs;         // and a moment after, for the room's echo of Bob's voice
+  const own = recorder && recorder.handsFree;
+  if (busy || now < vad.quietUntil) {
+    if (own) stopTalking({ discard: true });
+    return;
+  }
+  const threshold = Math.max(VAD.minLevel, vad.floor * VAD.ratio);
+  if (!recorder) {
+    if (level < threshold) { vad.floor = vad.floor * 0.97 + level * 0.03; return; }   // learn the room
+    vad.loudMs = vad.quietMs = 0;
+    startTalking({ handsFree: true });
+    return;
+  }
+  if (!own) return;                                    // push-to-talk is running: it ends on key up
+  if (level >= threshold * 0.7) {
+    vad.loudMs += VAD.tick;
+    vad.quietMs = 0;
+    if (vad.loudMs >= VAD.sure && $('seen').textContent !== 'Listening…') { setBobState('listening'); $('seen').textContent = 'Listening…'; }
+  } else vad.quietMs += VAD.tick;
+  const long = now - recordStart > VAD.maxMs;
+  if (vad.quietMs >= VAD.endSilence || long) {
+    const speech = vad.loudMs >= VAD.sure;
+    stopTalking({ discard: !speech });
+    if (!speech && $('seen').textContent === 'Listening…') $('seen').textContent = '';
+  }
+}
+if (typeof setInterval === 'function') setInterval(vadTick, VAD.tick);
 
 // ---- UI: the controls' real states --------------------------------------------------------------------------
 function setControl(id, state, text, showLabel) {
