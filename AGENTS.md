@@ -131,7 +131,7 @@ web/bob/          the living mascot: createBob(el) -> { setState, lookAt, speakL
 build/            app icons: icon.icns (mac), icon.ico (win), icon.png
 main/twin.js      3D twin lane: build({ image }) -> { glb: base64 | null, source, simulated, ms }
 web/scene/        three.js digital-twin scene (ES modules, no build step), vendored three in web/vendor/
-main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
+main/voice.js     voice lane: speak({ text, slow? }) -> { audio: base64 mp3 | null, simulated }; listen({ audio, mime? }) -> { text | null, simulated }
 web/              the page: index.html, style.css, app.js. Plain HTML, CSS and JS, no build step.
 demo/steps.json   the guided build: [{ id, say, check, scene }] (`scene` = what the 3D twin animates for that step)
 docs/             brief.md (design brief), submission.md (Devpost text)

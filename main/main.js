@@ -48,6 +48,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:status', () => status);
   ipcMain.handle('bob:look', (_e, req) => vision.look(req));
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
+  ipcMain.handle('bob:listen', (_e, req) => voice.listen(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
   ipcMain.handle('bob:ask', (e, req) => brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } }));
   ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); });

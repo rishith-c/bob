@@ -7,7 +7,8 @@ contextBridge.exposeInMainWorld('bob', {
   steps: () => ipcRenderer.invoke('bob:steps'),                 // -> [{ id, say, check }]
   look: (req) => ipcRenderer.invoke('bob:look', req),           // { image: base64 jpeg | null, step: { id, say, check } } -> { seen, confident, ask?, simulated }
   twin: (req) => ipcRenderer.invoke('bob:twin', req),           // { image: base64 jpeg } -> { glb: base64 | null, source, simulated, ms }
-  speak: (req) => ipcRenderer.invoke('bob:speak', req),         // { text } -> { audio: base64 mp3 | null, simulated }
+  speak: (req) => ipcRenderer.invoke('bob:speak', req),         // { text, slow? } -> { audio: base64 mp3 | null, simulated }
+  listen: (req) => ipcRenderer.invoke('bob:listen', req),       // { audio: base64 recording, mime? } -> { text: string | null, simulated }
   ask: (req) => ipcRenderer.invoke('bob:ask', req),             // { text?, image?: base64 jpeg } -> { say, phase, action?, plan?, inventory?, simulated, ms }
   onSay: (cb) => ipcRenderer.on('bob:say', (_e, say) => cb(say)), // fires with the reply's "say" as soon as it streams in, before ask() resolves
   reset: () => ipcRenderer.invoke('bob:reset'),                 // new conversation with Bob's brain
