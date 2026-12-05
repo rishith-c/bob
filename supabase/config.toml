@@ -1,0 +1,7 @@
+# Bob's Supabase project: only Edge Functions (no database tables). Keys live in Supabase secrets.
+# The functions check our own team token (x-bob-token) instead of a Supabase user JWT.
+[functions.tts]
+verify_jwt = false
+
+[functions.stt]
+verify_jwt = false

@@ -9,7 +9,7 @@ after(() => { global.fetch = saved.fetch; process.env = saved.env; });
 beforeEach(() => {
   voice._reset();
   process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_VOICE_ID: 'voice123' };
-  delete process.env.ELEVENLABS_TTS_MODEL; delete process.env.ELEVENLABS_STT_MODEL; delete process.env.ELEVENLABS_LANGUAGE;
+  for (const k of ['ELEVENLABS_TTS_MODEL', 'ELEVENLABS_STT_MODEL', 'ELEVENLABS_LANGUAGE', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'BOB_TEAM_TOKEN']) delete process.env[k];
 });
 const mp3 = Buffer.from('ID3fake-mp3-bytes');
 const ok = (body, type = 'audio/mpeg') => new Response(body, { status: 200, headers: { 'Content-Type': type } });
@@ -103,4 +103,41 @@ test('listen: falls back to scribe_v2, ignores taps, and survives errors', async
   voice._reset();
   const r = await voice.listen({ audio: speech });
   assert.deepEqual([r.text, r.simulated], [null, true]);
+});
+
+const useShared = () => Object.assign(process.env, { SUPABASE_URL: 'https://proj.supabase.co/', SUPABASE_ANON_KEY: 'anon-key', BOB_TEAM_TOKEN: 'team-token-1234567890' });
+
+test('shared keys: speak goes through the Supabase tts function with the team token', async () => {
+  useShared(); delete process.env.ELEVENLABS_API_KEY;
+  let req;
+  global.fetch = async (url, init) => { req = { url, init }; return new Response(mp3, { status: 200, headers: { 'x-bob-model': 'eleven_v4_turbo' } }); };
+  const r = await voice.speak({ text: 'Hello', slow: true });
+  assert.deepEqual([r.simulated, r.via, r.model], [false, 'supabase', 'eleven_v4_turbo']);
+  assert.equal(req.url, 'https://proj.supabase.co/functions/v1/tts');
+  assert.equal(req.init.headers['x-bob-token'], 'team-token-1234567890');
+  assert.equal(req.init.headers.apikey, 'anon-key');
+  assert.deepEqual(JSON.parse(req.init.body), { text: 'Hello', slow: true });
+  assert.equal(voice.live(), true);
+});
+
+test('shared keys: listen posts the raw recording to the stt function', async () => {
+  useShared(); delete process.env.ELEVENLABS_API_KEY;
+  let req;
+  global.fetch = async (url, init) => { req = { url, init }; return new Response(JSON.stringify({ text: 'next', model: 'scribe_v3' }), { status: 200 }); };
+  const r = await voice.listen({ audio: speech, mime: 'audio/webm;codecs=opus' });
+  assert.deepEqual([r.text, r.via, r.model], ['next', 'supabase', 'scribe_v3']);
+  assert.equal(req.url, 'https://proj.supabase.co/functions/v1/stt');
+  assert.equal(req.init.headers['Content-Type'], 'audio/webm;codecs=opus');
+  assert.equal(req.init.body.length, 4000);
+});
+
+test('shared keys down: falls back to the direct key, then to captions only', async () => {
+  useShared();
+  global.fetch = async (url) => (String(url).includes('supabase') ? new Response('bad team token', { status: 401 }) : ok(mp3));
+  assert.equal((await voice.speak({ text: 'A' })).via, 'direct');
+  delete process.env.ELEVENLABS_API_KEY;
+  const r = await voice.speak({ text: 'B' });
+  assert.deepEqual([r.audio, r.simulated], [null, true]);
+  assert.match(r.error, /401/);
+  assert.ok(!r.error.includes('team-token'));
 });

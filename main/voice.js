@@ -1,11 +1,15 @@
 // Voice lane (Varun). ElevenLabs in and out. Keys stay here; the page only gets audio and text.
-//   speak({ text, slow? })      -> { audio: base64 mp3 | null, simulated, model?, ms?, cached?, error? }
-//   listen({ audio, mime? })    -> { text: string | null, simulated, model?, ms?, error? }
-// Without ELEVENLABS_API_KEY (or on any provider error) both return simulated results, so the page falls back to
-// captions and typed input and the demo never breaks.
+//   speak({ text, slow? })      -> { audio: base64 mp3 | null, simulated, via?, model?, ms?, cached?, error? }
+//   listen({ audio, mime? })    -> { text: string | null, simulated, via?, model?, ms?, error? }
+// Order: the team's Supabase Edge Functions (shared keys, kept in Supabase secrets) -> a direct ElevenLabs key in
+// .env -> simulated (captions and typed input), so the demo never breaks.
 //
-// .env:
-//   ELEVENLABS_API_KEY    required for live voice
+// .env, shared keys (the normal setup on every laptop; see supabase/README.md):
+//   SUPABASE_URL          https://<project>.supabase.co
+//   SUPABASE_ANON_KEY     the project's anon / publishable key (not secret on its own)
+//   BOB_TEAM_TOKEN        the team token the functions check
+// .env, direct (fallback):
+//   ELEVENLABS_API_KEY    a key on this laptop
 //   ELEVENLABS_VOICE_ID   Bob's voice (a stock voice id from elevenlabs.io > Voices > Copy voice ID)
 //   ELEVENLABS_TTS_MODEL  optional, default eleven_v4_turbo (~100 ms latency); falls back to eleven_flash_v2_5
 //   ELEVENLABS_STT_MODEL  optional, default scribe_v3; falls back to scribe_v2
@@ -15,7 +19,22 @@ const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';               // a premade stock v
 const TTS_MODELS = () => unique([process.env.ELEVENLABS_TTS_MODEL, 'eleven_v4_turbo', 'eleven_flash_v2_5']);
 const STT_MODELS = () => unique([process.env.ELEVENLABS_STT_MODEL, 'scribe_v3', 'scribe_v2']);
 const unique = (xs) => [...new Set(xs.filter(Boolean))];
-const live = () => !!process.env.ELEVENLABS_API_KEY;
+const direct = () => !!process.env.ELEVENLABS_API_KEY;
+const shared = () => !!(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.BOB_TEAM_TOKEN);
+const live = () => shared() || direct();
+
+// Calls one of the team's Edge Functions. Throws on any failure so the caller can fall back.
+async function edge(name, body, contentType) {
+  const anon = process.env.SUPABASE_ANON_KEY;
+  const res = await fetch(`${process.env.SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${anon}`, apikey: anon, 'x-bob-token': process.env.BOB_TEAM_TOKEN, 'Content-Type': contentType },
+    body,
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Supabase ${name} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return res;
+}
 
 // Repeat and replayed lines come back instantly instead of costing another request.
 const cache = new Map();
@@ -30,9 +49,7 @@ function remember(key, value) {
 const dead = new Set();
 const modelProblem = (status, body) => (status === 400 || status === 404 || status === 422) && /model/i.test(body);
 
-async function speak({ text, slow = false } = {}) {
-  text = typeof text === 'string' ? text.trim() : '';
-  if (!live() || !text) return { audio: null, simulated: true };
+async function speakDirect(text, slow) {
   const voice = process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE;
   let lastError = 'no text to speech model available';
   for (const model of TTS_MODELS().filter((m) => !dead.has('tts:' + m))) {
@@ -57,7 +74,7 @@ async function speak({ text, slow = false } = {}) {
       const audio = Buffer.from(await res.arrayBuffer()).toString('base64');
       if (!audio) throw new Error('ElevenLabs TTS returned no audio');
       remember(key, audio);
-      return { audio, simulated: false, model, ms: Date.now() - t0 };
+      return { audio, simulated: false, via: 'direct', model, ms: Date.now() - t0 };
     } catch (e) {
       console.error('voice: speak failed:', e.message);
       return { audio: null, simulated: true, error: e.message };
@@ -67,10 +84,7 @@ async function speak({ text, slow = false } = {}) {
   return { audio: null, simulated: true, error: lastError };
 }
 
-async function listen({ audio, mime = 'audio/webm' } = {}) {
-  if (!live() || !audio) return { text: null, simulated: true };
-  const bytes = Buffer.from(audio, 'base64');
-  if (bytes.length < 800) return { text: '', simulated: false, error: 'too short' };   // a tap, not speech
+async function listenDirect(bytes, mime) {
   const ext = /ogg/.test(mime) ? 'ogg' : /mp4|m4a|aac/.test(mime) ? 'm4a' : /wav/.test(mime) ? 'wav' : 'webm';
   let lastError = 'no speech to text model available';
   for (const model of STT_MODELS().filter((m) => !dead.has('stt:' + m))) {
@@ -92,7 +106,7 @@ async function listen({ audio, mime = 'audio/webm' } = {}) {
         throw new Error(`ElevenLabs STT ${res.status}: ${body}`);
       }
       const json = await res.json();
-      return { text: String(json.text || '').trim(), simulated: false, model, ms: Date.now() - t0 };
+      return { text: String(json.text || '').trim(), simulated: false, via: 'direct', model, ms: Date.now() - t0 };
     } catch (e) {
       console.error('voice: listen failed:', e.message);
       return { text: null, simulated: true, error: e.message };
@@ -102,4 +116,46 @@ async function listen({ audio, mime = 'audio/webm' } = {}) {
   return { text: null, simulated: true, error: lastError };
 }
 
-module.exports = { speak, listen, _reset: () => { cache.clear(); dead.clear(); } };
+async function speak({ text, slow = false } = {}) {
+  text = typeof text === 'string' ? text.trim() : '';
+  if (!live() || !text) return { audio: null, simulated: true };
+  let sharedError;
+  if (shared()) {
+    const key = `shared|${slow ? 's' : 'n'}|${text}`;
+    if (cache.has(key)) return { audio: cache.get(key), simulated: false, via: 'supabase', ms: 0, cached: true };
+    const t0 = Date.now();
+    try {
+      const res = await edge('tts', JSON.stringify({ text, slow }), 'application/json');
+      const audio = Buffer.from(await res.arrayBuffer()).toString('base64');
+      if (!audio) throw new Error('Supabase tts returned no audio');
+      remember(key, audio);
+      return { audio, simulated: false, via: 'supabase', model: res.headers.get('x-bob-model') || undefined, ms: Date.now() - t0 };
+    } catch (e) {
+      sharedError = e.message;
+      console.error('voice: shared tts failed:', e.message);
+    }
+  }
+  if (direct()) return speakDirect(text, slow);
+  return { audio: null, simulated: true, error: sharedError };
+}
+
+async function listen({ audio, mime = 'audio/webm' } = {}) {
+  if (!live() || !audio) return { text: null, simulated: true };
+  const bytes = Buffer.from(audio, 'base64');
+  if (bytes.length < 800) return { text: '', simulated: false, error: 'too short' };   // a tap, not speech
+  let sharedError;
+  if (shared()) {
+    const t0 = Date.now();
+    try {
+      const out = await (await edge('stt', bytes, mime)).json();
+      return { text: String(out.text ?? '').trim(), simulated: false, via: 'supabase', model: out.model, ms: Date.now() - t0 };
+    } catch (e) {
+      sharedError = e.message;
+      console.error('voice: shared stt failed:', e.message);
+    }
+  }
+  if (direct()) return listenDirect(bytes, mime);
+  return { text: null, simulated: true, error: sharedError };
+}
+
+module.exports = { speak, listen, live, _reset: () => { cache.clear(); dead.clear(); } };
