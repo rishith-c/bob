@@ -278,7 +278,8 @@ function normalizeStep(s, i) {
     shot: SHOTS.includes(sc.shot) ? sc.shot : 'overview' };
   if (str(sc.side, 40)) scene.side = str(sc.side, 40);
   for (const k of ['target', 'from']) if (/^[\w.+-]+:[\w.+-]+$/.test(str(sc[k], 80))) scene[k] = str(sc[k], 80);   // "part-id:anchor"
-  return { id: str(s.id, 60) || `step-${i + 1}`, say: spoken(say), check, scene };
+  const short = str(s.short, 200);                   // demo/steps.json's short form: the app says it once the maker is on a run
+  return { id: str(s.id, 60) || `step-${i + 1}`, say: spoken(say), ...(short ? { short: spoken(short) } : {}), check, scene };
 }
 
 // Returns a clean reply, or null when there is no usable "say".
