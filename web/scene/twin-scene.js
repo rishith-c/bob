@@ -177,17 +177,24 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // The twin's mat takes the size and place of the real one (scale.surface: its outline in the camera frame), so a
   // part near the real mat's edge sits near the twin's edge too.
   let matKey = '';
-  function fitMat(s) {
+  // The mat is the measured table rectangle grown to hold every part on the bench with 3 cm of table beyond it, so a
+  // part placed overhanging the real board never floats in the dark. Called again (at most once a second) as parts move.
+  let matSurf = null;
+  function fitMat(s = matSurf) {
     if (!s || !frameM || !(s.x1 > s.x0) || !(s.y1 > s.y0)) return;
+    matSurf = s;
     const rgb = Array.isArray(s.rgb) && s.rgb.length === 3 ? s.rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))) : null;
-    const w = (s.x1 - s.x0) * frameM.w, h = (s.y1 - s.y0) * frameM.h, key = [s.x0, s.y0, s.x1, s.y1, frameM.w].map((v) => v.toFixed(3)).join() + (rgb ? `|${rgb}` : '');
+    const r = new THREE.Box2(new THREE.Vector2((s.x0 - 0.5) * frameM.w, (s.y0 - 0.5) * frameM.h), new THREE.Vector2((s.x1 - 0.5) * frameM.w, (s.y1 - 0.5) * frameM.h));
+    for (const o of onBench()) { const b = new THREE.Box3().setFromObject(o); if (!b.isEmpty()) r.union(new THREE.Box2(new THREE.Vector2(b.min.x - 0.03, b.min.z - 0.03), new THREE.Vector2(b.max.x + 0.03, b.max.z + 0.03))); }
+    const q = (v) => Math.round(v / 0.005) * 0.005; r.min.set(q(r.min.x), q(r.min.y)); r.max.set(q(r.max.x), q(r.max.y));
+    const w = r.max.x - r.min.x, h = r.max.y - r.min.y, key = [r.min.x, r.min.y, r.max.x, r.max.y].map((v) => v.toFixed(3)).join() + (rgb ? `|${rgb}` : '');
     if (key === matKey || w < 0.1 || h < 0.1) return;
     matKey = key;
     mat.geometry.dispose(); mat.geometry = new THREE.BoxGeometry(w, 0.002, h);
     matMat.map?.dispose(); matMat.map = matTexture(Math.round(w * 1000), Math.round(h * 1000), rgb); matMat.needsUpdate = true;
     tableLook(rgb);
-    mat.position.set(((s.x0 + s.x1) / 2 - 0.5) * frameM.w, -0.001, ((s.y0 + s.y1) / 2 - 0.5) * frameM.h);
-    lampOver(mat.position.x, mat.position.z, w);
+    mat.position.set((r.min.x + r.max.x) / 2, -0.001, (r.min.y + r.max.y) / 2);
+    lampOver(mat.position.x, mat.position.z, w, h); markShadows();
   }
   // The real table under the mat: its colour, matte, and the desk round it a darker neutral so the table edge reads.
   // A light table is held down in albedo so the lamp pool stays under ~235. No rgb: the cutting mat on oak.
@@ -206,7 +213,15 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   // The lamp hangs over the middle of the mat and its pool reaches the mat's edges: about 80% of the mat is lit, the
   // rim falls away. Higher for a wider mat, brighter by the square so the mat reads the same.
-  function lampOver(cx, cz, w) {
+  function lampOver(cx, cz, w, d = w) {
+    if (tableRgb) { // a real table under room light: even edge to edge. High overhead, no distance falloff, the whole
+      // table inside the cone's full-strength core: the corners get cos(incidence) of the centre, about 0.9.
+      const half = 0.5 * Math.hypot(w, d), h = Math.max(1.0, 2.2 * half);
+      lamp.angle = Math.atan(half / h) * 1.25; lamp.penumbra = 0.2; lamp.decay = 0; lamp.distance = 0;
+      lamp.position.set(cx, h, cz); lamp.target.position.set(cx, 0, cz); lamp.intensity = 6.1;
+      lamp.shadow.camera.far = h * 1.6; lamp.shadow.camera.updateProjectionMatrix(); invalidate(); return;
+    }
+    lamp.angle = 0.4; lamp.penumbra = 0.8; lamp.decay = 2;
     const h = (0.5 * w) / Math.tan(lamp.angle), k = h / 0.6;
     lamp.position.set(cx - 0.09 * k, h, cz - 0.14 * k); lamp.target.position.set(cx, 0, cz); lamp.intensity = 2.2 * k * k; lamp.distance = Math.max(1.8, h * 3);
     lamp.shadow.camera.far = Math.max(1.6, h * 2.2); lamp.shadow.camera.updateProjectionMatrix(); invalidate();
@@ -584,7 +599,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // Once the tracked parts come to rest, and only when the step's wide shot is on and the maker is not driving: if a
   // part sits outside the clear area, ease the shot (0.6 s) so all of them are inside it.
   function reframeIfNeeded() {
-    if (cad.on || move || !baseShot?.wide || drag) return;
+    if (cad.on || move || drag || baseShot?.macro || !(baseShot?.wide || phase === 'inventory')) return; // the wide shot (or any inventory shot) only, never a close-up
     const b = new THREE.Box3(); onBench().forEach((o) => b.union(bodyBox(o))); if (b.isEmpty()) return;
     camera.updateMatrixWorld(); const n = boxNdc(b, camera);
     if (n.x0 >= SAFE.x0 && n.x1 <= SAFE.x1 && n.y0 >= SAFE.y0 && n.y1 <= SAFE.y1) return;
@@ -1692,6 +1707,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const ropeBusy = stepRopes(dt);
     const active = tweens.size > 0 || handBusy || ropeBusy, springing = stepSprings(dt);
     if (wasSpringing && !springing) reframeIfNeeded(); wasSpringing = springing; // the bench changed and came to rest
+    if (t - fitCheckT > 1000) { fitCheckT = t; fitMat(); reframeIfNeeded(); } // and once a second, also while parts are still springing
     if (ptOn && (active || move)) stopPT();
     if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
     const mi = macroTarget * 0.012; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
@@ -1727,7 +1743,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     }
     return out;
   }
-  let wasSpringing = false;
+  let wasSpringing = false, fitCheckT = 0;
   function stepSprings(dt) { // live tracking: each part eases to its measured pose on a critically damped spring
     let any = false; const w = 55; // rad/s: a still part settles in about 0.12 s, no overshoot
     const tNow = now();
