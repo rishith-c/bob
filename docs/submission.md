@@ -24,7 +24,8 @@ the build; Bob is the second pair of eyes.
    3D twin at its real spot on the bench. It says what's missing and asks when it's unsure ("I can't tell which way
    the driver faces, can you turn it toward the camera?").
 3. **Build.** One short spoken instruction at a time, with large captions so it works with the sound off. The 3D twin
-   flies to the part and shows it attaching, down to a close-up of the jumper going into the right GPIO pin.
+   flies to the part and shows it attaching. Every wiring step names the exact pins (Pi pin to driver pin), and the
+  twin shows a close-up of the jumper going into that pin.
 4. **Check.** When your hands leave the bench, Bob looks again. If the step is plainly done, it says what it saw and
    moves on. If not, it stays quiet and asks you. It never claims a circuit is safe or unpowered: you confirm those.
 
@@ -47,7 +48,8 @@ the build; Bob is the second pair of eyes.
 - **Tracking:** a classical pose tracker keeps the 3D twin in step with the desk: parts nobody touches stay still, a
   hand over a part doesn't drag it, and a part moved anywhere on the bench is found again by its outline, with no AI call.
 - **3D twin:** three.js with HDRI lighting, PBR materials, ambient occlusion, depth of field and progressive path tracing.
-  Parts are CAD models of real boards (Raspberry Pi 4, PCA9685, MG996R, Arduino Uno) built in `library/`.
+  Fourteen parts are CAD models of real hardware built in `library/`: Raspberry Pi 4 and 5, Arduino Uno, PCA9685,
+  L298N, MG996R and SG90 servos, TT motor, 65 mm wheel, HC-SR04, breadboard, jumper, standoff and chassis plate.
 - **Works offline:** every piece has a labelled demo path (scripted brain, sample frame, bundled parts), so the whole
   flow runs with no keys and no network.
 
