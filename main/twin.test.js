@@ -233,6 +233,28 @@ test('a provider response with invalid GLB bytes falls back to the sample', () =
   assert.match(r.error, /invalid GLB/);
 }));
 
+test('a failed NVIDIA conversion falls through to Hugging Face', () => withEnv({ NVIDIA_API_KEY: 'test-key', HF_TOKEN: 'test-token' }, async () => {
+  let queueReads = 0;
+  global.fetch = async url => {
+    url = String(url);
+    if (url.includes('ai.api.nvidia.com')) return new Response('unavailable', { status: 503 });
+    if (url.endsWith('/config')) return Response.json({ dependencies: [
+      { api_name: 'preprocess_image', id: 0 }, { api_name: 'generate_and_extract_glb', id: 1 },
+    ] });
+    if (url.endsWith('/upload')) return Response.json(['/tmp/frame.jpg']);
+    if (url.endsWith('/queue/join')) return Response.json({});
+    if (url.includes('/queue/data')) {
+      const data = ++queueReads === 1 ? [{ path: '/tmp/frame.jpg' }] : [{ path: '/tmp/model.glb' }];
+      return new Response(`data: ${JSON.stringify({ msg: 'process_completed', success: true, output: { data } })}\n`);
+    }
+    return new Response(VALID_GLB);
+  };
+  const r = await twin.build({ image: Buffer.from('provider-fallback-frame').toString('base64') });
+  assert.strictEqual(r.simulated, false);
+  assert.strictEqual(r.source, 'hf');
+  assert.deepStrictEqual(Buffer.from(r.glb, 'base64'), VALID_GLB);
+}));
+
 test('timeout after 120 s falls back to simulated', (t) => withEnv({ HF_TOKEN: 'test-token' }, async () => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A fetch that never answers until aborted.
