@@ -95,7 +95,7 @@ async function speak(text) {
   cancel(settleTimer);
   setBobState('speaking');
   const parts = pieces(text);
-  const clips = parts.map((t) => window.bob.speak({ text: t, slow }).then((r) => r?.audio || null, () => null));
+  const clips = parts.map((t) => window.bob.speak({ text: t, slow, ...(bobVoice ? { voice: bobVoice } : {}) }).then((r) => r?.audio || null, () => null));
   for (let n = 0; n < clips.length; n++) {
     const audio = await clips[n];
     if (!live()) return;
@@ -560,6 +560,19 @@ if (navigator.mediaDevices) navigator.mediaDevices.ondevicechange = async () => 
   if (track?.readyState === 'ended') stopCamera('Camera disconnected. Reconnect it and turn Camera on.');
   await listCameras(track?.getSettings().deviceId);
 };
+// Bob's voice: the maker picks one of ElevenLabs' stock voices in the dock; it is kept for next time.
+const VOICES = [['', 'Bob (George)'], ['nPczCjzI2devNBz1zQrb', 'Brian'], ['IKne3meq5aSn9XLyUdCD', 'Charlie'], ['EXAVITQu4vr4xnSDxMaL', 'Sarah'], ['pFZP5JQG7iQjIQuC4Bku', 'Lily'], ['Xb7hH8MSUJpSbSDYk0k2', 'Alice']];
+let bobVoice = '';
+try { bobVoice = VOICES.some(([id]) => id === localStorage.voice) ? localStorage.voice : ''; } catch { /* storage may be disabled */ }
+if (typeof Option === 'function' && $('voice-pick')?.replaceChildren) {
+  $('voice-pick').replaceChildren(...VOICES.map(([id, name]) => new Option(name, id)));
+  $('voice-pick').value = bobVoice;
+  $('voice-pick').onchange = () => {
+    bobVoice = $('voice-pick').value;
+    try { localStorage.voice = bobVoice; } catch { /* storage may be disabled */ }
+    voice("Hi, I'm Bob. This is how I sound now.");   // hear it at once
+  };
+}
 $('cam-pick').onchange = async () => {
   try { localStorage.cam = $('cam-pick').value; } catch { /* storage may be disabled */ }
   if (!stream || cameraBusy) return;

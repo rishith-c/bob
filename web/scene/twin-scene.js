@@ -472,7 +472,13 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (h.part) { cadTake(); cadFrame(h.part); } else { hideLabel(); cadGive(1.4); }
   });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && cad.on) cadGive(1.4); });
-  function resetView() { hideLabel(); if (cad.on) cadGive(1.4); else if (baseShot) shoot(baseShot, 1.4); return true; }
+  // Back to the phase's wide shot in 0.5 s. Never baseShot: after focus() that is the close-up itself.
+  function resetView() {
+    hideLabel(); macroTarget = 0;
+    const wide = phase === 'plan' ? SHOTS.plan() : phase === 'done' ? SHOTS.done() : phase === 'layout' ? topShot() : SHOTS.inventory();
+    baseShot = wide; if (cad.on) cadGive(0.5); else shoot(wide, 0.5);
+    return true;
+  }
   const NAMES = { 'chassis-plate': 'Chassis plate', 'tt-motor': 'TT gear motor', 'motor-bracket': 'Motor bracket', 'wheel-65mm': '65 mm wheel', l298n: 'L298N motor driver', 'raspberry-pi-5': 'Raspberry Pi 5', 'battery-pack': 'Battery pack (disconnected)', 'm3-screw': 'M3 screw', jumper: 'Jumper wire', 'jumper-mm': 'Jumper wire, male to male', 'arduino-uno': 'Arduino Uno' };
   const label = document.createElement('div');
   Object.assign(label.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', font: '500 13px -apple-system, system-ui, sans-serif', padding: '6px 10px', borderRadius: '999px', opacity: '0', transition: 'opacity .25s ease', whiteSpace: 'nowrap', transform: 'translate(-50%, -140%)' });
@@ -538,7 +544,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   const SHOTS = {
     plan: () => ({ aim: new THREE.Vector3(-0.02, 0.0, -0.01), r: 0.82, polar: 56 * deg, az: -8 * deg, fov: 26, drift: 1 }),
     inventory: () => { // frame what is actually on the mat: centroid of the drawn parts, close enough to feel intimate
-      const shown = [...parts.values()].filter((o) => o.visible && o.userData.hd), b = new THREE.Box3();
+      const shown = onBench(), b = new THREE.Box3();
       if (photoHeld()) return photoShot(null);
       shown.forEach((o) => b.expandByObject(o));
       if (b.isEmpty()) return { aim: new THREE.Vector3(), r: 0.5, polar: 48 * deg, az: -14 * deg, fov: 26, drift: 1, wide: true };
@@ -549,7 +555,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   };
   // The clear part of the frame, where nothing of Bob's interface sits: the middle 70% of the width and the top 62% of
   // the height (the caption, buttons and dock fill the bottom; the camera card the top right corner).
-  const SAFE = { x0: -0.7, x1: 0.7, y0: -0.2, y1: 0.84 }; // NDC: y up; 8%..60% from the top
+  // every part the scene draws or is about to draw (seen on the bench), loaded or not, so the wide shot never leaves one out
+  const onBench = () => [...new Set([...seenNow, ...[...parts.values()].filter((o) => o.visible)])];
+  const SAFE = { x0: -0.7, x1: 0.55, y0: -0.2, y1: 0.84 }; // NDC: y up; 8%..60% from the top; right edge stops short of the camera card (x 0.58..0.98)
   const fitCam = new THREE.PerspectiveCamera(26, 1, 0.01, 12), _fc = new THREE.Vector3();
   function boxNdc(b, cam) { // the box's 8 corners on screen: their NDC bounds
     const o = { x0: 9, x1: -9, y0: 9, y1: -9 };
@@ -577,7 +585,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // part sits outside the clear area, ease the shot (0.6 s) so all of them are inside it.
   function reframeIfNeeded() {
     if (cad.on || move || !baseShot?.wide || drag) return;
-    const b = new THREE.Box3(); [...parts.values()].filter((o) => o.visible && o.userData.hd).forEach((o) => b.union(bodyBox(o))); if (b.isEmpty()) return;
+    const b = new THREE.Box3(); onBench().forEach((o) => b.union(bodyBox(o))); if (b.isEmpty()) return;
     camera.updateMatrixWorld(); const n = boxNdc(b, camera);
     if (n.x0 >= SAFE.x0 && n.x1 <= SAFE.x1 && n.y0 >= SAFE.y0 && n.y1 <= SAFE.y1) return;
     shoot(SHOTS.inventory(), 0.6, { stagger: 0.05 });
@@ -748,6 +756,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // Fit a GLB into a part. Canonical models keep their own size and orientation; others get the closest
   // axis-aligned rotation to the reference box and a uniform scale. Then centre in x/z and rest on the base.
   function fitInto(inner, glb, entry = {}) {
+    // Solder mask is a matte lacquer: with full specular the overhead lamp mirrors off it at a top-down view and the
+    // board reads pale mint with white chips. A low specular keeps it green FR4 from straight above too.
+    glb.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((x) => { if (x?.name === 'pcb_top' && 'specularIntensity' in x) { x.specularIntensity = 0.1; x.clearcoat = 0; } }); });
     const ref = new THREE.Box3().setFromObject(inner.children.length ? wrap(inner) : inner);
     if (ref.isEmpty()) ref.set(new THREE.Vector3(), new THREE.Vector3()); // a library-only part: its own frame, resting on y = 0
     const rs = ref.getSize(new THREE.Vector3()), rc = ref.getCenter(new THREE.Vector3());
@@ -1020,9 +1031,15 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const id = o.userData.def.id;
     let aim = pin ? anchorOf(o, pin) || (/^(arduino-uno|raspberry-pi-5)$/.test(id) ? targetHole(`${id}:${pin}`) : null) : null, span = pin ? 0.016 : 0;
     if (!aim && box) { const F = frameSize(); aim = new THREE.Vector3((clamp01(box.x + box.w / 2) - 0.5) * F.w, 0.006, (clamp01(box.y + box.h / 2) - 0.5) * F.h); span = Math.max(box.w * F.w, box.h * F.h); }
-    if (!aim) { const b = bodyCentre(o); aim = b.c; span = b.span * 0.75; }
-    const fov = 22, r = Math.max(0.05, Math.max(span, 0.012) * 1.5 / (2 * Math.tan(fov * deg / 2)));
-    return { aim, r, polar: 44 * deg, az: W.az, fov, drift: 0.3, macro: true, orbit: { rate: 0.015, max: 5 * deg, push: 0.06, t0: now() } };
+    // Framed with fitShot, so the subject sits in the clear area (above the caption, left of the camera card). A pin:
+    // about a third of the part's long side in frame round it (the header end, the edge, the corner). The whole part:
+    // all of it, with a margin.
+    const body = bodyBox(o), long = Math.max(...body.getSize(new THREE.Vector3()).toArray());
+    let b;
+    if (aim) { const h = Math.max(0.012, pin ? 0.3 * long : span) / 2; b = new THREE.Box3(aim.clone().add(new THREE.Vector3(-h, -0.002, -h)), aim.clone().add(new THREE.Vector3(h, 0.002, h))); }
+    else b = body;
+    const fov = 22, f = fitShot(b, 44 * deg, W.az, fov);
+    return { ...f, r: Math.max(0.05, f.r), drift: 0.3, macro: true, orbit: { rate: 0.015, max: 5 * deg, push: 0.06, t0: now() } };
   }
   // Inventory tour: the camera sweeps across the parts one by one in the order Bob names them, then back out wide.
   // tour(['raspberry-pi-4', 'mg996r#2', ...]) -> resolves when it is back on the wide shot
@@ -1150,6 +1167,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     seenNow = [...used]; updateHoles();
     const fade = photoHeld() ? photoFocus(null, 0) : dissolvePhoto(2.6);
     await Promise.all(jobs); await fade;
+    reframeIfNeeded(); // parts placed without a spring (measured:false) never trigger the settle reframe
   }
   // The part for a seen entry: by its key (unique per object, e.g. "mg996r#2"), else by model id, nearest first.
   function partFor(s, used) {
@@ -1526,10 +1544,13 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const p = new THREE.Vector3(), d = new THREE.Vector3(), end = () => { p.copy(exitL).applyMatrix4(s.matrixWorld); d.copy(dirL).transformDirection(s.matrixWorld); return { p, d }; };
       const e = end(), out = e.d.clone().setY(0).normalize(), perp = new THREE.Vector3(-out.z, 0, out.x);
       const mb = new THREE.Box3().setFromObject(mat), mc = mb.getCenter(new THREE.Vector3()); if (perp.dot(mc.clone().sub(e.p)) < 0) perp.negate(); // curls toward the middle of the mat
-      // One lazy arc on the mat, leaving in the direction of the cable exit and curling toward the middle of the mat
-      // (or the other way if that side is blocked): the rope is laid exactly along it, so nothing is compressed into loops.
-      const walls = ropeObstacles().out, lead = 0.012, Larc = (0.3 - 2 * lead) * 0.985, turn = 2.0, rad = Larc / turn;
-      const arcFor = (sd) => { const pts = []; for (let i = 0; i <= 24; i++) { const th = (i / 24) * turn, q = e.p.clone().setY(0).addScaledVector(out, lead + rad * Math.sin(th)).addScaledVector(perp, sd * rad * (1 - Math.cos(th))); pts.push(q); } return pts; };
+      // As it lies on a real desk: a small relaxed coil (about 7 cm across, 1.35 turns, opening slowly so the turns don't
+      // sit on each other) right beside the servo, leaving along the cable exit and curling toward the middle of the mat
+      // (or the other way if that side is blocked). The rope is laid exactly along it, so nothing is compressed.
+      const walls = ropeObstacles().out, lead = 0.012, Larc = (0.3 - 2 * lead) * 0.985, turn = 1.35 * 2 * Math.PI;
+      const coil = (sd, k) => { const pts = []; for (let i = 0; i <= 96; i++) { const th = (i / 96) * turn, r = k * (0.03 + 0.007 * th / turn); pts.push(e.p.clone().setY(0).addScaledVector(out, lead + r * Math.sin(th)).addScaledVector(perp, sd * (0.03 * k - r * Math.cos(th)))); } return pts; };
+      const len = (pts) => pts.reduce((a, q, i) => a + (i ? q.distanceTo(pts[i - 1]) : 0), 0);
+      const arcFor = (sd) => coil(sd, Larc / len(coil(sd, 1)));
       const blocked = (pts) => pts.filter((q) => q.x < mb.min.x + 0.02 || q.x > mb.max.x - 0.02 || q.z < mb.min.z + 0.02 || q.z > mb.max.z - 0.02 || walls.some((w) => { const l = q.clone().applyMatrix4(w.inv); return l.x > w.body.min.x - 0.006 && l.x < w.body.max.x + 0.006 && l.z > w.body.min.z - 0.006 && l.z < w.body.max.z + 0.006; })).length;
       const A = arcFor(1), B = arcFor(-1), arc = blocked(B) < blocked(A) ? B : A;
       const tan = arc[arc.length - 1].clone().sub(arc[arc.length - 2]).setY(0).normalize(), spot = arc[arc.length - 1].clone().addScaledVector(tan, HOUSING + lead); // the housing's back (where the ribbon leaves it) at the arc's end

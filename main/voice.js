@@ -86,8 +86,8 @@ function remember(key, value) {
 const dead = new Set();
 const modelProblem = (status, body) => (status === 400 || status === 404 || status === 422) && /model/i.test(body);
 
-async function speakDirect(text, slow) {
-  const voice = process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE;
+async function speakDirect(text, slow, picked) {
+  const voice = picked || process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE;
   let lastError = 'no text to speech model available';
   for (const model of TTS_MODELS().filter((m) => !dead.has('tts:' + m))) {
     const key = `${voice}|${model}|${slow ? 's' : 'n'}|${text}`;
@@ -177,22 +177,24 @@ function spoken(text) {
 
 // The same line asked for twice at once (say, the greeting while warm() is fetching it) shares one request.
 const inflight = new Map();
-function speak({ text, slow = false } = {}) {
+// voice: a stock ElevenLabs voice id the maker picked in the dock (optional; Bob's own voice otherwise).
+function speak({ text, slow = false, voice } = {}) {
   text = spoken(text);
   if (!live() || !text) return Promise.resolve({ audio: null, simulated: true });
-  const key = (slow ? 's|' : 'n|') + text;
-  if (!inflight.has(key)) inflight.set(key, speakOnce(text, slow).finally(() => inflight.delete(key)));
+  voice = typeof voice === 'string' && /^[A-Za-z0-9]{16,32}$/.test(voice) ? voice : '';
+  const key = `${voice}|${slow ? 's|' : 'n|'}${text}`;
+  if (!inflight.has(key)) inflight.set(key, speakOnce(text, slow, voice).finally(() => inflight.delete(key)));
   return inflight.get(key);
 }
 
-async function speakOnce(text, slow) {
+async function speakOnce(text, slow, voice) {
   let sharedError;
   if (shared()) {
-    const key = `shared|${slow ? 's' : 'n'}|${text}`;
+    const key = `shared|${voice}|${slow ? 's' : 'n'}|${text}`;
     if (cache.has(key)) return { audio: cache.get(key), simulated: false, via: 'supabase', ms: 0, cached: true };
     const t0 = Date.now();
     try {
-      const res = await edge('tts', JSON.stringify({ text, slow }), 'application/json');
+      const res = await edge('tts', JSON.stringify({ text, slow, ...(voice ? { voice } : {}) }), 'application/json');
       const audio = Buffer.from(await res.arrayBuffer()).toString('base64');
       if (!audio) throw new Error('Supabase tts returned no audio');
       remember(key, audio);
@@ -202,7 +204,7 @@ async function speakOnce(text, slow) {
       console.error('voice: shared tts failed:', e.message);
     }
   }
-  if (direct()) return speakDirect(text, slow);
+  if (direct()) return speakDirect(text, slow, voice);
   return { audio: null, simulated: true, error: sharedError };
 }
 
