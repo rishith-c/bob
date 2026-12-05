@@ -78,6 +78,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.7 });
   const desk = new THREE.Mesh(new RoundedBoxGeometry(2.4, 0.038, 1.2, 4, 0.003), deskMat); // a real bench top, 38 mm thick; its edges fall away into the dusk
   desk.position.set(0.02, -0.0021 - 0.019, 0.12); desk.receiveShadow = true; bench.add(desk);
+  const oak = { map: null, roughnessMap: null, normalMap: null }; let tableRgb = null;
   const matMat = new THREE.MeshPhysicalMaterial({ map: matTexture(), roughness: 1, roughnessMap: matWearTexture(), sheen: 0.15, sheenRoughness: 0.8 });
   const mat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.002, 0.32), matMat);
   mat.position.y = -0.001; mat.receiveShadow = true; bench.add(mat);
@@ -88,7 +89,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr; envHDR = hdr;
     }).catch(() => {}),
     Promise.all([loadTex(here('./assets/oak_veneer_01_diffuse_2k.jpg'), true), loadTex(here('./assets/oak_veneer_01_rough_2k.jpg'), false), loadTex(here('./assets/oak_veneer_01_nor_gl_2k.jpg'), false)])
-      .then(([d, r, n]) => { for (const t of [d, r, n]) t?.repeat.set(7.5, 3.75); /* ~0.32 m of grain per tile */ if (d) deskMat.map = d; if (r) deskMat.roughnessMap = r; if (n) { deskMat.normalMap = n; deskMat.normalScale.set(0.6, 0.6); } deskMat.needsUpdate = true; }),
+      .then(([d, r, n]) => { for (const t of [d, r, n]) t?.repeat.set(7.5, 3.75); /* ~0.32 m of grain per tile */ Object.assign(oak, { map: d, roughnessMap: r, normalMap: n }); deskMat.normalScale.set(0.6, 0.6); tableLook(tableRgb); }),
     loadTex(here('../../demo/assets/overhead-sample.jpg'), true).then((t) => { if (!t) return; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; scene.traverse((m) => { if (m.isMesh && m.material.userData?.photoBoard) { m.material.map = t; m.material.needsUpdate = true; } }); }),
   ]).then(() => loadLibrary()).then(() => warmUp()).then(() => { markShadows(); pollLibrary(); return true; });
   // Compile every program and upload every texture now (opaque and fading variants), so the first pop-in and the
@@ -178,13 +179,30 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   let matKey = '';
   function fitMat(s) {
     if (!s || !frameM || !(s.x1 > s.x0) || !(s.y1 > s.y0)) return;
-    const w = (s.x1 - s.x0) * frameM.w, h = (s.y1 - s.y0) * frameM.h, key = [s.x0, s.y0, s.x1, s.y1, frameM.w].map((v) => v.toFixed(3)).join();
+    const rgb = Array.isArray(s.rgb) && s.rgb.length === 3 ? s.rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))) : null;
+    const w = (s.x1 - s.x0) * frameM.w, h = (s.y1 - s.y0) * frameM.h, key = [s.x0, s.y0, s.x1, s.y1, frameM.w].map((v) => v.toFixed(3)).join() + (rgb ? `|${rgb}` : '');
     if (key === matKey || w < 0.1 || h < 0.1) return;
     matKey = key;
     mat.geometry.dispose(); mat.geometry = new THREE.BoxGeometry(w, 0.002, h);
-    matMat.map?.dispose(); matMat.map = matTexture(Math.round(w * 1000), Math.round(h * 1000)); matMat.needsUpdate = true;
+    matMat.map?.dispose(); matMat.map = matTexture(Math.round(w * 1000), Math.round(h * 1000), rgb); matMat.needsUpdate = true;
+    tableLook(rgb);
     mat.position.set(((s.x0 + s.x1) / 2 - 0.5) * frameM.w, -0.001, ((s.y0 + s.y1) / 2 - 0.5) * frameM.h);
     lampOver(mat.position.x, mat.position.z, w);
+  }
+  // The real table under the mat: its colour, matte, and the desk round it a darker neutral so the table edge reads.
+  // A light table is held down in albedo so the lamp pool stays under ~235. No rgb: the cutting mat on oak.
+  function tableLook(rgb) {
+    tableRgb = rgb;
+    if (rgb) {
+      const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+      matMat.color.setScalar(lum > 0.6 ? 0.6 / lum + 0.4 * (1 - 0.6 / lum) : 1); matMat.roughness = 0.9; matMat.sheen = 0;
+      const g = Math.round(Math.max(18, Math.min(60, lum * 255 * 0.3)));
+      deskMat.color.setRGB(g / 255, g / 255, g / 255, THREE.SRGBColorSpace); deskMat.map = null; deskMat.roughnessMap = null; deskMat.normalMap = null; deskMat.roughness = 0.85;
+    } else {
+      matMat.color.setScalar(1); matMat.roughness = 1; matMat.sheen = 0.15;
+      deskMat.color.setHex(0xffffff); Object.assign(deskMat, oak); deskMat.roughness = 0.7;
+    }
+    matMat.needsUpdate = deskMat.needsUpdate = true;
   }
   // The lamp hangs over the middle of the mat and its pool reaches the mat's edges: about 80% of the mat is lit, the
   // rim falls away. Higher for a wider mat, brighter by the square so the mat reads the same.

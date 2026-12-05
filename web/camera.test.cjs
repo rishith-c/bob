@@ -550,7 +550,7 @@ test('inventory and preflight use library names, with readable unknown-part ids'
 test('a failed library name lookup keeps inventory usable offline', async () => {
   const app = await page({ fetch: async () => { throw Error('offline'); } });
   await app.run('apply({say:"Parts checked",phase:"inventory", inventory:{seen:[], missing:["jumper-ff"]}},true)');
-  assert.match(app.elements.get('seen').textContent, /Missing: jumper ff/);
+  assert.match(app.elements.get('seen').textContent, /Missing: female-to-female jumper wires/);
 });
 
 test('hands-free checks never inspect safety steps, including live-plan unplug instructions', async () => {

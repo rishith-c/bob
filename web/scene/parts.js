@@ -388,28 +388,35 @@ function maleJumper(M) { // male Dupont end: housing above origin, tin pin below
 }
 
 // ---------- mat and bench ----------
-export function matTexture(wmm = 460, hmm = 320) { // a cutting mat wmm x hmm: centimetre grid, printed scale, angle guide
+// a cutting mat wmm x hmm: centimetre grid, printed scale, angle guide. With rgb (the real table's colour, 0-255
+// sRGB) the base is that colour and the print is a faint tone-on-tone, about 7% off the base.
+export function matTexture(wmm = 460, hmm = 320, rgb = null) {
   const W = 2048, H = Math.round(2048 * hmm / wmm), c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'), pxmm = W / wmm;
-  x.fillStyle = '#4d5154'; x.fillRect(0, 0, W, H);
-  const img = x.getImageData(0, 0, W, H), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  const light = rgb && 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 128;
+  const tone = rgb && `rgb(${rgb.map((v) => Math.round(light ? v * 0.93 : Math.min(255, v * 1.07 + 4))).join()})`;
+  const ink = (a, plain) => (rgb ? tone : plain); // print colour: tone-on-tone with rgb, today's inks without
+  x.fillStyle = rgb ? `rgb(${rgb.join()})` : '#4d5154'; x.fillRect(0, 0, W, H);
+  const img = x.getImageData(0, 0, W, H), d = img.data, nz = rgb ? 4 : 7;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * nz; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   x.putImageData(img, 0, 0);
-  for (let mmx = 0; mmx <= wmm; mmx += 10) { x.fillStyle = mmx % 50 ? 'rgba(150,154,156,.30)' : 'rgba(176,179,181,.48)'; x.fillRect(Math.round(mmx * pxmm), 0, mmx % 50 ? 1.2 : 2, H); }
-  for (let mmy = 0; mmy <= hmm; mmy += 10) { x.fillStyle = mmy % 50 ? 'rgba(150,154,156,.30)' : 'rgba(176,179,181,.48)'; x.fillRect(0, Math.round(mmy * pxmm), W, mmy % 50 ? 1.2 : 2); }
-  x.fillStyle = 'rgba(30,32,34,.35)';
-  for (let mmx = 5; mmx < wmm; mmx += 10) x.fillRect(Math.round(mmx * pxmm), 0, 0.8, H);
-  for (let mmy = 5; mmy < hmm; mmy += 10) x.fillRect(0, Math.round(mmy * pxmm), W, 0.8);
+  for (let mmx = 0; mmx <= wmm; mmx += 10) { x.fillStyle = mmx % 50 ? ink(0, 'rgba(150,154,156,.30)') : ink(0, 'rgba(176,179,181,.48)'); x.fillRect(Math.round(mmx * pxmm), 0, mmx % 50 ? 1.2 : 2, H); }
+  for (let mmy = 0; mmy <= hmm; mmy += 10) { x.fillStyle = mmy % 50 ? ink(0, 'rgba(150,154,156,.30)') : ink(0, 'rgba(176,179,181,.48)'); x.fillRect(0, Math.round(mmy * pxmm), W, mmy % 50 ? 1.2 : 2); }
+  if (!rgb) {
+    x.fillStyle = 'rgba(30,32,34,.35)';
+    for (let mmx = 5; mmx < wmm; mmx += 10) x.fillRect(Math.round(mmx * pxmm), 0, 0.8, H);
+    for (let mmy = 5; mmy < hmm; mmy += 10) x.fillRect(0, Math.round(mmy * pxmm), W, 0.8);
+  }
   // printed scale: centimetre numbers along the top and left edges, and a 30/45/60 degree guide fan in a corner
-  x.fillStyle = 'rgba(196,199,200,.62)'; x.font = `500 ${Math.max(3.2 * pxmm, 11)}px Helvetica, Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = ink(0, 'rgba(196,199,200,.62)'); x.font = `500 ${Math.max(3.2 * pxmm, 11)}px Helvetica, Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
   for (let cm = 1; cm < wmm / 10; cm++) x.fillText(String(cm), cm * 10 * pxmm, 4.5 * pxmm);
   x.textAlign = 'left'; for (let cm = 1; cm < hmm / 10; cm++) x.fillText(String(cm), 2 * pxmm, cm * 10 * pxmm);
-  x.strokeStyle = 'rgba(190,194,196,.42)'; x.lineWidth = 1.4; x.setLineDash([5 * pxmm, 3 * pxmm]);
+  x.strokeStyle = ink(0, 'rgba(190,194,196,.42)'); x.lineWidth = 1.4; x.setLineDash([5 * pxmm, 3 * pxmm]);
   const ox = 30 * pxmm, oy = H - 25 * pxmm;
   for (const a of [30, 45, 60]) { const r = a === 45 ? 170 : 120, ar = (a * Math.PI) / 180; x.beginPath(); x.moveTo(ox, oy); x.lineTo(ox + Math.cos(ar) * r * pxmm, oy - Math.sin(ar) * r * pxmm); x.stroke();
     x.save(); x.setLineDash([]); x.fillText(`${a}°`, ox + Math.cos(ar) * (r + 6) * pxmm, oy - Math.sin(ar) * (r + 6) * pxmm); x.restore(); }
   x.setLineDash([]);
-  x.globalAlpha = 0.07; x.strokeStyle = '#000';
+  x.globalAlpha = rgb ? 0.03 : 0.07; x.strokeStyle = '#000';
   for (let i = 0; i < 260; i++) { x.lineWidth = Math.random() * 1.4 + 0.3; x.beginPath(); const sx = Math.random() * W, sy = Math.random() * H, a = Math.random() * 6.28, l = 20 + Math.random() * 140; x.moveTo(sx, sy); x.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
