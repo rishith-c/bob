@@ -86,6 +86,7 @@ in the team chat, or change only the shared contract below and tell everyone.
 | Rishith | Mac | App UI and brand, Mac testing, packaging the .app | `web/index.html`, `web/style.css`, `web/assets/`, `package.json` build config |
 | Aarav | Windows | Vision: frames to "what Bob sees", orientation checks, the "can you turn it toward me?" moment | `main/vision.js`, camera code in `web/app.js` |
 | Varun | Windows | Voice: ElevenLabs TTS, mic and speech input, repeat, slow down and mute | `main/voice.js`, voice code in `web/app.js` |
+| Rishith (with Codex for assets) | Mac | 3D twin: overhead frame to 3D model (TRELLIS), the 3D scene where the camera flies into the digital twin and shows each part attaching | `main/twin.js`, `web/scene/`, `web/vendor/`, `demo/assets/` |
 | Mario (arrives late) | ? | Demo and submission: the guided chassis build, demo video, Devpost text, final run-through | `demo/`, `docs/submission.md` |
 
 Shared files, and how to touch them:
@@ -109,17 +110,19 @@ Until Mario arrives, whoever is free takes `demo/`.
 main/main.js      Electron main process: window, camera and mic permission, IPC. Reads .env. Keys stay here.
 main/preload.js   THE shared contract: the only bridge from the page to main (window.bob)
 main/vision.js    vision lane: look({ image, step: { id, say, check } }) -> { seen, confident, ask?, simulated }
+main/twin.js      3D twin lane: build({ image }) -> { glb: base64 | null, source, simulated, ms }
+web/scene/        three.js digital-twin scene (ES modules, no build step), vendored three in web/vendor/
 main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
 web/              the page: index.html, style.css, app.js. Plain HTML, CSS and JS, no build step.
-demo/steps.json   the guided build: [{ id, say, check }]
+demo/steps.json   the guided build: [{ id, say, check, scene }] (`scene` = what the 3D twin animates for that step)
 docs/             brief.md (design brief), submission.md (Devpost text)
 team/<name>.md    each person's live status (see Agent bridge)
-web/assets/       bob-mascot.png: transparent mascot, cut from the brand page (swap in the original PNG when it's here)
+web/assets/       bob-mascot.png: the transparent mascot (original art)
 ```
 
 - **API keys live only in `main/`**, read from `.env` (gitignored; copy `.env.example`). Never put a key in `web/`, a
   commit, a screenshot or the chat. `web/` reaches the internet only through `window.bob`.
-- **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `look({ image, step })` where `step`
+- **The contract** is `window.bob` in `main/preload.js`: `status()`, `steps()`, `twin({ image })`, `look({ image, step })` where `step`
   is the full `{ id, say, check }` object, and `speak({ text })`.
   To add a call, add it in `preload.js` and `main.js` in the same commit and tell the team.
 - **Simulated mode must always work.** With no camera, no keys or no network, the app runs on canned answers and
@@ -169,25 +172,49 @@ and palette. Never copy their logos, names or assets.
 
 ## Agent bridge: how agents know what everyone is doing
 
-People and agents are on different machines (Mac and Windows), so GitHub is the bridge. No other service is needed.
+People and agents are on different machines (Mac and Windows) and use different tools (Claude Code, Codex, Cursor).
+They all read this file: Codex and Cursor read `AGENTS.md` directly, and Claude Code reads it through `CLAUDE.md`.
+GitHub is the bridge. No other service is needed.
 
-1. **Status files:** `team/<name>.md`, one per person. Only that person's agents edit it, so it never conflicts.
-   Update it with every push: Now, Next, Blocked on, Contract changes, Last tested on.
-2. **Messages and requests are GitHub issues.** To ask another lane for something, open an issue with the label
-   `to:<name>` (`to:rishith`, `to:aarav`, `to:varun`, `to:mario`) and your lane's label (`lane:ui`, `lane:vision`,
-   `lane:voice`, `lane:demo`). A contract change also gets `contract`.
-   ```
-   gh issue create --title "voice: need bob.listen in preload" --label to:rishith --label lane:voice --body "..."
-   ```
-3. **Every agent, at the start of each task and before each push:**
-   ```
-   git pull --rebase origin main
-   cat team/*.md
-   gh issue list --label to:<your name> --state open
-   ```
-   Answer or act on your open issues first. Close an issue with a comment that names the commit that resolved it.
-4. Commits that resolve an issue say `fixes #N`.
-5. No `gh`? Use the Issues tab on GitHub. Install `gh` with `winget install GitHub.cli`, then run `gh auth login`.
+**1. Know who you are.** Every agent has an identity: `<person>/<tool>`, for example `aarav/claude`, `aarav/codex`,
+`varun/claude`, `rishith/claude`. Ask your human once if you don't know it. Use it in commits, issues and status.
+
+**2. Start every task with this, and run it again before every push:**
+```
+git pull --rebase origin main
+cat team/*.md
+gh issue list --state open --label to:<person>
+gh issue list --state open --label lane:<your lane>
+```
+Act on open issues addressed to you before starting new work.
+
+**3. Claim before you build.** Two agents can share a person and a lane (Aarav runs Claude Code **and** Codex). Before
+you start a task, claim its issue so the other agent doesn't do it too:
+```
+gh issue comment <N> --body "claimed by aarav/codex: doing X in main/vision.js"
+```
+If the task has no issue, open one, then claim it. Don't touch a task someone else claimed. If you stop, comment
+"released". Split work between two agents of the same person by **file**, never by halves of one file.
+
+**4. Commit and push regularly.** Push every working change, at least every 30 minutes. Never sit on unpushed work.
+Format: `<lane>: <what changed> [tested: win|mac|win+mac] (<identity>)`, e.g.
+`vision: send step check to provider [tested: win] (aarav/codex)`. Write `fixes #N` when it resolves an issue.
+
+**5. Keep your status line current.** `team/<person>.md` has one section per agent. Only that person's agents edit it,
+so it never conflicts. Update your section with every push: Now, Next, Blocked on, Contract changes, Last tested on.
+
+**6. Talk through issues, not code comments.** To ask another person or lane for something, open an issue:
+```
+gh issue create --title "voice: need bob.listen in preload" --label to:rishith --label lane:voice --label contract --body "what, why, which file (varun/claude)"
+```
+Labels: `to:rishith|aarav|varun|mario`, `lane:ui|vision|voice|twin|demo`, and `contract` for any change to
+`main/preload.js`, `main/main.js` IPC or `demo/steps.json` fields. Answer issues addressed to you within one task.
+Close an issue with a comment naming the commit that fixed it.
+
+**7. When blocked,** say so in your status, open an issue to whoever can unblock you, and switch to another claimed
+task. Never work around another lane by editing its files.
+
+No `gh`? Install it with `winget install GitHub.cli` (Windows) or `brew install gh` (Mac), then run `gh auth login`.
 
 ## How to work (humans and agents)
 

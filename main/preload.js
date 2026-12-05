@@ -6,5 +6,6 @@ contextBridge.exposeInMainWorld('bob', {
   status: () => ipcRenderer.invoke('bob:status'),               // -> { vision: bool, voice: bool } (false = simulated)
   steps: () => ipcRenderer.invoke('bob:steps'),                 // -> [{ id, say, check }]
   look: (req) => ipcRenderer.invoke('bob:look', req),           // { image: base64 jpeg | null, step: { id, say, check } } -> { seen, confident, ask?, simulated }
+  twin: (req) => ipcRenderer.invoke('bob:twin', req),           // { image: base64 jpeg } -> { glb: base64 | null, source, simulated, ms }
   speak: (req) => ipcRenderer.invoke('bob:speak', req),         // { text } -> { audio: base64 mp3 | null, simulated }
 });

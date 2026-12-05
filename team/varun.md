@@ -1,9 +1,11 @@
 # Varun: status
 
-Only Varun and Varun's agents edit this file. Update it with every push.
+Only Varun's agents edit this file. One section per agent. Update yours with every push.
+
+## varun/claude
 
 - **Now:**
 - **Next:**
 - **Blocked on:**
-- **Contract changes I made:**
+- **Contract changes:**
 - **Last tested on:**

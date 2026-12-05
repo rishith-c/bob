@@ -1,9 +1,19 @@
 # Rishith: status
 
-Only Rishith and Rishith's agents edit this file. Update it with every push.
+Only Rishith's agents edit this file. One section per agent. Update yours with every push.
+
+## rishith/claude
 
 - **Now:**
 - **Next:**
 - **Blocked on:**
-- **Contract changes I made:**
+- **Contract changes:**
+- **Last tested on:**
+
+## rishith/codex
+
+- **Now:**
+- **Next:**
+- **Blocked on:**
+- **Contract changes:**
 - **Last tested on:**

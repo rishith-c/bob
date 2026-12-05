@@ -1,9 +1,11 @@
 # Mario: status
 
-Only Mario and Mario's agents edit this file. Update it with every push.
+Only Mario's agents edit this file. One section per agent. Update yours with every push.
+
+## mario/claude
 
 - **Now:**
 - **Next:**
 - **Blocked on:**
-- **Contract changes I made:**
+- **Contract changes:**
 - **Last tested on:**

@@ -15,6 +15,7 @@ console.log(`bob: vision ${status.vision ? 'live' : 'simulated'}, voice ${status
 
 const vision = require('./vision');
 const voice = require('./voice');
+const twin = require('./twin');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -40,6 +41,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:status', () => status);
   ipcMain.handle('bob:look', (_e, req) => vision.look(req));
   ipcMain.handle('bob:speak', (_e, req) => voice.speak(req));
+  ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
