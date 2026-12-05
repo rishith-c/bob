@@ -55,7 +55,7 @@ function voice(text) {
   early = null;
   speak(text);
 }
-let audioCtx = null, endSpeech = () => {}, speechDone = Promise.resolve(), talkId = 0;
+let audioCtx = null, endSpeech = () => {}, speechDone = Promise.resolve(), talkId = 0, bobTalking = false;
 // Streams a reply sentence by sentence: every sentence is requested at once, and Bob starts on the first one as
 // soon as it arrives instead of waiting for the whole reply to be synthesized. The first piece is kept short so it
 // comes back fastest; later ones are grouped (up to ~180 characters) so the voice keeps its flow.
@@ -74,7 +74,8 @@ async function speak(text) {
   stopSpeaking();
   if (muted || paused || !text) return;
   const id = ++talkId, live = () => id === talkId && !muted && !paused;
-  speechDone = new Promise((r) => { endSpeech = r; });
+  bobTalking = true;                                 // hands-free doesn't listen while this is on
+  speechDone = new Promise((r) => { endSpeech = () => { bobTalking = false; r(); }; });
   cancel(settleTimer);
   setBobState('speaking');
   const parts = pieces(text);
@@ -137,6 +138,70 @@ function stopSpeaking() {
   endSpeech();
   stopLevels();
   if ($('bob').dataset?.state === 'speaking') settleBob();
+}
+
+// ---- Before you start (varun/claude, #11) ---------------------------------------------------------------------
+// Between the inventory and the first step, Bob goes over what the maker still needs: parts that are missing, the
+// tools these parts take, and the safety checks. He holds the build until the maker says they're ready, and he never
+// says it's safe himself: the maker checks. The brain may send plan.before = { tools: [], safety: [] }; otherwise
+// the list is worked out from the plan's parts.
+const BEFORE_TOOLS = [
+  [/screw|standoff|bracket/, 'a small Phillips screwdriver'],
+  [/standoff|nut/, 'small pliers to hold the nuts'],
+  [/jumper|wire|l298n|driver|raspberry|arduino|esp32|breadboard/, 'your jumper wires'],
+  [/battery/, 'charged batteries for the pack'],
+  [/solder|header/, 'a soldering iron on its stand, and safety glasses'],
+];
+const BEFORE_SAFETY = [
+  [/battery|l298n|motor/, 'Keep the battery unplugged until the very last step.'],
+  [/raspberry|arduino|esp32|pico/, 'Keep the board\'s power cable unplugged while you wire it.'],
+  [/solder|header/, 'Solder somewhere with fresh air, and put the iron back in its stand every time.'],
+  [/./, 'Clear a flat space under the camera, with good light.'],
+];
+const READY = /^(i'?m |we'?re |i am )?(ready|all set|good to go|yes|yep|yeah|ok(ay)?|go|start|let'?s (go|start|build)|i (have|got) (it|them|everything)|got (it|them|everything)|done|checked)\b/;
+let beforeFor = null, heldStart = null, beforeMissing = [];
+const planKey = () => JSON.stringify([plan?.title || '', plan?.parts || []]);
+const listOut = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+function beforeList() {
+  const ids = [...(plan?.parts || []), ...steps.map((s) => s.scene?.part || '')].map((p) => String(p).toLowerCase()).join(' ');
+  const pick = (table) => [...new Set(table.filter(([re]) => re.test(ids)).map(([, x]) => x))];
+  const given = plan?.before || {};
+  const clean = (xs) => (Array.isArray(xs) ? xs.map((x) => String(x).trim()).filter(Boolean).slice(0, 5) : null);
+  return {
+    missing: beforeMissing.map((id) => String(id).replace(/-/g, ' ')),
+    tools: clean(given.tools) || pick(BEFORE_TOOLS),
+    safety: clean(given.safety) || pick(BEFORE_SAFETY),
+  };
+}
+// Called by apply() when the brain wants to start the build. Returns true while the build is held.
+function holdForBefore(r) {
+  if (beforeFor === planKey()) return false;            // already checked for this plan
+  const again = !!heldStart;
+  heldStart = r;
+  render();
+  if (again) { caption('Say ready when you have everything.'); voice('Say ready when you have everything.'); return true; }
+  const { missing, tools, safety } = beforeList();
+  const spoken = ['Before we start.'];
+  if (missing.length) spoken.push(`You're still missing ${listOut(missing)}.`);
+  if (tools.length) spoken.push(`You'll need ${listOut(tools)}.`);
+  spoken.push(...safety, 'Check these yourself, then say ready.');
+  caption('Before we start: check these, then say ready.');
+  $('seen').textContent = [
+    missing.length && 'Missing: ' + missing.join(', '),
+    tools.length && 'Tools: ' + tools.join(', '),
+    safety.length && 'Safety: ' + safety.join(' '),
+  ].filter(Boolean).join('  ·  ');
+  setBobState('unsure');                                // a question for the maker, not a statement
+  voice(spoken.join(' '));
+  return true;
+}
+function confirmBefore() {
+  if (!heldStart) return;
+  const r = heldStart;
+  heldStart = null;
+  beforeFor = planKey();
+  $('seen').textContent = '';
+  apply(r);
 }
 
 // ---- Camera lane (Aarav). Frames stay local until Bob is asked to look -------------------------------------
@@ -450,6 +515,7 @@ async function transcribe(blob, handsFree) {
   try { r = await window.bob.listen({ audio, mime: blob.type }); } catch { /* falls through to the typed path */ }
   if (r.text == null) { $('seen').textContent = 'Voice input isn\'t available right now. Type it instead.'; return settleBob(); }
   if (!r.text) {                                      // hands-free: a cough or a chair, not a question, so stay quiet
+    if (handsFree) vadNoise();
     $('seen').textContent = handsFree ? '' : 'I didn\'t catch that. Hold Space and try again.';
     return settleBob();
   }
@@ -488,13 +554,13 @@ function vadTick() {
       analyser.fftSize = 1024;
       source.connect(analyser);                         // not to the speakers
       vad?.source.disconnect();
-      vad = { stream: micStream, source, analyser, buf: new Float32Array(1024), floor: 0.006, loudMs: 0, quietMs: 0, quietUntil: 0 };
+      vad = { sum: 0, n: 0, stream: micStream, source, analyser, buf: new Float32Array(1024), floor: 0.006, loudMs: 0, quietMs: 0, quietUntil: 0 };
       audioCtx.resume?.();
       if (!$('seen').textContent) $('seen').textContent = 'Mic on. Just talk, and Bob answers when you pause.';
     } catch { return; }
   }
   const now = Date.now(), level = vadLevel();
-  const busy = paused || thinking || hearing || playing || $('bob').dataset?.state === 'speaking';
+  const busy = paused || thinking || hearing || playing || bobTalking;
   if (busy) vad.quietUntil = now + VAD.echoMs;         // and a moment after, for the room's echo of Bob's voice
   const own = recorder && recorder.handsFree;
   if (busy || now < vad.quietUntil) {
@@ -504,13 +570,15 @@ function vadTick() {
   const threshold = Math.max(VAD.minLevel, vad.floor * VAD.ratio);
   if (!recorder) {
     if (level < threshold) { vad.floor = vad.floor * 0.97 + level * 0.03; return; }   // learn the room
-    vad.loudMs = vad.quietMs = 0;
+    vad.loudMs = vad.quietMs = vad.sum = vad.n = 0;
     startTalking({ handsFree: true });
     return;
   }
+  window.bobMascot?.listenLevel?.(Math.min(1, level * 10));   // Bob reacts while you talk
   if (!own) return;                                    // push-to-talk is running: it ends on key up
   if (level >= threshold * 0.7) {
     vad.loudMs += VAD.tick;
+    vad.sum = (vad.sum || 0) + level; vad.n = (vad.n || 0) + 1;
     vad.quietMs = 0;
     if (vad.loudMs >= VAD.sure && $('seen').textContent !== 'Listening…') { setBobState('listening'); $('seen').textContent = 'Listening…'; }
   } else vad.quietMs += VAD.tick;
@@ -518,9 +586,13 @@ function vadTick() {
   if (vad.quietMs >= VAD.endSilence || long) {
     const speech = vad.loudMs >= VAD.sure;
     stopTalking({ discard: !speech });
+    if (long) vadNoise();                              // 15 s of sound with no pause: that's the room, not a person
     if (!speech && $('seen').textContent === 'Listening…') $('seen').textContent = '';
   }
 }
+// Something loud that wasn't speech: raise the bar a little above it, so the same noise doesn't keep triggering.
+// It drifts back down to the room's level after a few quiet seconds, so a bump never makes Bob deaf for long.
+function vadNoise() { if (vad?.n) vad.floor = Math.min(0.08, Math.max(vad.floor, (vad.sum / vad.n / VAD.ratio) * 1.15)); }
 if (typeof setInterval === 'function') setInterval(vadTick, VAD.tick);
 
 // ---- UI: the controls' real states --------------------------------------------------------------------------
@@ -566,7 +638,7 @@ function render() {
   $('next').title = $('next').textContent === 'Continue anyway' ? 'Continue without visual confirmation'
     : stream && steps[i]?.id !== 'power' ? 'Check this step, then continue' : 'Confirm this step and continue';
   $('next').setAttribute('aria-label', checkingNext ? 'Checking the current step' : $('next').title);
-  $('primary-action').textContent = { plan: plan ? 'Help me build it' : 'Build a robot chassis', layout: 'Check my parts', inventory: 'Start building', done: 'Start over' }[phase] || '';
+  $('primary-action').textContent = { plan: plan ? 'Help me build it' : 'Build a robot chassis', layout: 'Check my parts', inventory: heldStart ? 'I’m ready' : 'Start building', done: 'Start over' }[phase] || '';
   if (steps.length) {
     $('progress-text').textContent = `${i + 1} of ${steps.length}`;
     ($('progress-fill').style ??= {}).width = `${((i + 1) / steps.length) * 100}%`;
@@ -679,6 +751,7 @@ async function runInventory() {
 async function apply(r, fromImage = false) {
   if (r.plan) plan = r.plan;
   if (r.plan?.steps?.length) { steps = r.plan.steps; i = 0; }
+  if (r.inventory) beforeMissing = r.inventory.missing || [];   // for Before you start (#11)
   if (r.inventory) {
     window.bobTwin?.placeParts(r.inventory.seen || []);
     const missing = r.inventory.missing || [];
@@ -686,6 +759,7 @@ async function apply(r, fromImage = false) {
     $('seen').textContent = [names.length ? 'Missing: ' + names.join(', ') + '.' : '', r.inventory.ask || ''].filter(Boolean).join(' ');
   }
   const action = r.action;
+  if ((action === 'show_step' || action === 'next_step') && phase !== 'build' && holdForBefore(r)) return;   // #11
   if (r.phase && r.phase !== phase && !(r.phase === 'build' && action === 'show_step')) setPhase(r.phase);
   if (action === 'camera_on' && !stream && !cameraBusy) toggleCamera();
   if (action === 'pause' && !paused) $('pause').click();
@@ -773,7 +847,7 @@ $('look').onclick = look;
 $('primary-action').onclick = () => {
   if (phase === 'plan') talk(plan ? 'Help me build it.' : 'I want to build a small robot chassis.');
   else if (phase === 'layout') runInventory();
-  else if (phase === 'inventory') talk('The parts are ready. Start the build.');
+  else if (phase === 'inventory') heldStart ? confirmBefore() : talk('The parts are ready. Start the build.');
   else if (phase === 'done') { plan = null; window.bob.reset?.(); setPhase('plan'); say('What are we building today?'); }
 };
 $('seen').setAttribute('aria-live', 'polite');
@@ -809,6 +883,7 @@ $('ask').onsubmit = (e) => {
   $('ask-input').value = '';
   $('ask-send').disabled = true;
   if (paused) { $('seen').textContent = 'Guidance is paused. Press the pause button again to continue.'; return; }
+  if (heldStart && READY.test(text)) return confirmBefore();   // Before you start (#11)
   if (phase === 'build') {
     const hit = commands.find(([re]) => re.test(text));
     if (hit) return hit[1]();
@@ -819,6 +894,7 @@ $('ask-send').disabled = true;
 // The brain streams its line before ask() resolves: show it as soon as it arrives.
 window.bob.onSay?.((line) => {
   if (!thinking || !line) return;
+  if ((phase === 'inventory' && beforeFor !== planKey()) || heldStart) return;   // #11: this may be step 1, which waits for Before you start
   if (phase === 'build') $('seen').textContent = line; else caption(line);
   early = line;
   speak(line);

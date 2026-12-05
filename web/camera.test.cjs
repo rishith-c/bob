@@ -334,6 +334,7 @@ test('explicit sample build follows the full flow without invoking the model or 
   await app.run('brain({image:"sample"}).then(r=>apply(r,true))');
   assert.equal(app.run('phase'), 'inventory');
   await app.run('talk("Start building")');
+  await app.run('confirmBefore()');                    // "Before you start" (#11): the maker says ready
   assert.equal(app.run('phase'), 'build');
   await app.run('nextStep()');
   assert.equal(app.run('i'), 1);
