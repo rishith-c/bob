@@ -1,0 +1,70 @@
+// gravitycheck (varun/claude): does the 3D twin obey gravity? Read-only: it measures the scene and changes nothing.
+// Run in the scene's page (web/scene/dev.html, or Bob with the twin open):
+//   const { gravitycheck } = await import('/tools/gravitycheck.js');   // file:// in Bob: import('../tools/gravitycheck.js')
+//   gravitycheck(window.twin || window.bobTwin)  ->  { ok, problems: [...], parts, wires }
+// Rules, with real-world numbers (Dupont jumpers: 26 AWG stranded, ~1.6 mm over the insulation, 2.54 mm housings about
+// 14 mm long; MG996R lead: 300 mm; jumpers come in 100/150/200/300 mm):
+//   parts  - nothing goes into the mat (more than 0.5 mm) and nothing floats: a part's lowest point is on the mat or on
+//            another part under it (a part held by a 3D hand is skipped). Parts don't pass through each other.
+//   wires  - no point under the mat. Away from its ends (the first and last ~20 mm stay stiff out of a housing or a
+//            crimp), a wire can't rise above the higher of its two ends: a flexible wire hangs, it doesn't arch.
+//            It lies on the mat, or on a part, wherever it is below 3 mm (resting, not hovering a hair above).
+const MM = 0.001;
+
+export function gravitycheck(twin, { tolMm = 0.5, stiffMm = 20, hoverMm = 3 } = {}) {
+  const scene = twin?.debug?.scene, parts = twin?.debug?.parts;
+  if (!scene || !parts) return { ok: false, problems: ['no twin scene: pass window.twin (dev.html) or window.bobTwin (Bob)'] };
+  let Box3 = null;
+  scene.traverse((m) => { if (!Box3 && m.isMesh) { m.geometry.computeBoundingBox(); Box3 = m.geometry.boundingBox.constructor; } });
+  const problems = [], tol = tolMm * MM;
+  const box = (o) => new Box3().setFromObject(o, true);
+
+  // ---- parts
+  const shown = [...parts.values()].filter((o) => o.visible && o.parent === scene).map((o) => [o, box(o)]).filter(([, b]) => !b.isEmpty());
+  const overlapXZ = (a, b) => a.max.x > b.min.x && a.min.x < b.max.x && a.max.z > b.min.z && a.min.z < b.max.z;
+  for (const [o, b] of shown) {
+    const low = b.min.y;
+    if (low < -tol) { problems.push(`part ${o.name}: ${(-low / MM).toFixed(1)} mm into the mat`); continue; }
+    if (low <= tol) continue;
+    // on top of another part, or plugged into it (a housing on header pins sits inside the board's box)
+    const resting = shown.some(([p, c]) => p !== o && overlapXZ(b, c) && low > c.min.y - tol && low < c.max.y + 2 * MM);
+    if (!resting) problems.push(`part ${o.name}: floats ${(low / MM).toFixed(1)} mm above the mat with nothing under it`);
+  }
+  for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
+    const a = shown[i][1].clone().expandByScalar(-tol), c = shown[j][1].clone().expandByScalar(-tol);
+    if (!a.intersectsBox(c)) continue;
+    const vol = ['x', 'y', 'z'].map((k) => Math.min(a.max[k], c.max[k]) - Math.max(a.min[k], c.min[k]));
+    // mounted parts sit on each other by design (a board on standoffs); flag only real interpenetration, both on the bench
+    if (shown[i][0].userData.state !== 'mounted' && shown[j][0].userData.state !== 'mounted' && Math.min(...vol) > 2 * MM)
+      problems.push(`parts ${shown[i][0].name} and ${shown[j][0].name} pass through each other (${vol.map((v) => (v / MM).toFixed(0)).join(' x ')} mm)`);
+  }
+
+  // ---- wires: every visible tube (jumpers, leads)
+  const wires = [];
+  const surfaceUnder = (p) => { // the highest part top under this point, else the mat (y = 0)
+    let y = 0;
+    for (const [, b] of shown) if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && b.max.y <= p.y + 1 * MM) y = Math.max(y, b.max.y);
+    return y;
+  };
+  scene.traverse((m) => {
+    if (!m.isMesh || !m.visible || m.geometry?.type !== 'TubeGeometry') return;
+    let v = m; while (v) { if (!v.visible) return; v = v.parent; }
+    const path = m.geometry.parameters.path, r = m.geometry.parameters.radius || 0, len = path.getLength();
+    const n = Math.max(12, Math.round(len / (5 * MM))), pts = path.getSpacedPoints(n).map((p) => p.clone().applyMatrix4(m.matrixWorld));
+    const name = `wire #${wires.length} (#${m.material?.color?.getHexString?.() || '?'}, ${(len / MM).toFixed(0)} mm)`;
+    const top = Math.max(pts[0].y, pts[n].y), stiff = Math.min(n / 2, Math.ceil((stiffMm * MM) / (len / n)));
+    let under = 0, arch = 0, hover = 0;
+    pts.forEach((p, k) => {
+      if (p.y - r < -tol) under = Math.max(under, -(p.y - r));
+      if (k < stiff || k > n - stiff) return;
+      if (p.y > top + 2 * MM) arch = Math.max(arch, p.y - top);
+      const gapBelow = p.y - r - surfaceUnder(p);
+      if (gapBelow > tol && gapBelow < hoverMm * MM) hover++;
+    });
+    if (under) problems.push(`${name}: ${(under / MM).toFixed(1)} mm under the mat`);
+    if (arch) problems.push(`${name}: arches ${(arch / MM).toFixed(0)} mm above its higher end (a loose wire hangs, it can't stand up)`);
+    if (hover > n * 0.15) problems.push(`${name}: hovers just above the surface along ${Math.round((100 * hover) / n)}% of it (should rest on it)`);
+    wires.push({ name, lowMm: +(Math.min(...pts.map((p) => p.y)) / MM).toFixed(1), highMm: +(Math.max(...pts.map((p) => p.y)) / MM).toFixed(1) });
+  });
+  return { ok: !problems.length, problems, parts: shown.map(([o]) => o.name), wires };
+}
