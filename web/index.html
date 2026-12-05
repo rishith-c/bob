@@ -2,33 +2,94 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' data: blob:; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'">
+  <meta name="color-scheme" content="light dark">
   <title>Bob</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header><span class="wordmark">bob</span><span id="mode" class="mode"></span></header>
-  <main>
-    <section class="view">
-      <video id="camera" autoplay playsinline muted></video>
+<body data-phase="plan">
+  <!-- The 3D twin is the world behind everything (web/twin-view.js mounts web/scene/twin-scene.js here). -->
+  <div id="twin-stage" class="world" aria-hidden="true"></div>
+
+  <header class="titlebar">
+    <span class="wordmark">bob</span>
+    <span id="mode" class="pill"></span>
+  </header>
+
+  <!-- Overhead camera: centered while laying out parts, a small live view after that. -->
+  <section id="live" class="live" data-cam="off" aria-label="Overhead camera">
+    <video id="camera" autoplay playsinline muted></video>
+    <div class="cam-empty">
+      <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="13" height="11" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg>
       <p id="camera-status" class="status">Camera off</p>
-    </section>
-    <section class="guide">
-      <p class="label">Current step</p>
-      <h1 id="step">Loading steps…</h1>
-      <p id="seen" class="seen"></p>
-      <div class="row">
-        <button id="repeat">Repeat</button>
-        <button id="look">Look</button>
-        <button id="next">Next step</button>
+      <button id="cam-start" class="btn">Turn on camera</button>
+    </div>
+    <span id="hero-note" class="chip"></span>
+  </section>
+
+  <div class="bob" id="bob" data-state="idle" aria-hidden="true">
+    <div class="bob-tilt"><div class="bob-body">
+      <img src="assets/bob-mascot.png" alt="" draggable="false">
+      <svg class="bob-eyes" viewBox="0 0 736 826">
+        <g class="lids"><line x1="392.8" y1="424.5" x2="413.6" y2="480.7"/><line x1="505.5" y1="424.5" x2="526.3" y2="480.7"/></g>
+        <g class="gaze"><g class="blink">
+          <line x1="392.8" y1="424.5" x2="413.6" y2="480.7"/><line x1="505.5" y1="424.5" x2="526.3" y2="480.7"/>
+        </g></g>
+      </svg>
+    </div></div>
+    <div class="bob-shadow"></div>
+  </div>
+
+  <section class="caption" id="guide">
+    <div class="progress" id="progress">
+      <span id="progress-text"></span>
+      <div class="bar"><div id="progress-fill"></div></div>
+    </div>
+    <h1 id="line" class="line" aria-live="polite"></h1>
+    <h1 id="step" class="line" aria-live="polite"></h1>
+    <p id="seen" class="seen"></p>
+    <div class="actions">
+      <button id="primary-action" class="btn primary"></button>
+      <button id="repeat" class="btn build-only">Repeat</button>
+      <button id="look" class="btn build-only">Look</button>
+      <button id="next" class="btn primary build-only">Next</button>
+    </div>
+  </section>
+
+  <footer class="dock">
+    <div class="capsule">
+      <div class="cam-ctl">
+        <button id="cam-toggle" class="ctl" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="13" height="11" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/><path class="slash" d="M3 3l18 18"/></svg>
+          <span class="ctl-label"></span>
+        </button>
+        <label class="picker" title="Choose camera">
+          <select id="cam-pick" aria-label="Choose camera"></select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
+        </label>
       </div>
-      <div class="row controls">
-        <button id="cam-toggle" aria-pressed="false">Camera: off</button>
-        <select id="cam-pick" aria-label="Camera"></select>
-        <button id="mute" aria-pressed="false">Voice: on</button>
-      </div>
-    </section>
-  </main>
+      <button id="mic" class="ctl" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="M3 3l18 18"/></svg>
+        <span class="ctl-label"></span>
+      </button>
+      <form id="ask" class="ask" autocomplete="off">
+        <input id="ask-input" type="text" placeholder="Talk to Bob" aria-label="Talk to Bob" spellcheck="false">
+        <button id="ask-send" type="submit" class="send" aria-label="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </form>
+      <button id="mute" class="ctl" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="slash" d="M3 3l18 18"/></svg>
+        <span class="ctl-label"></span>
+      </button>
+      <button id="pause" class="ctl" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-glyph" d="M9 6v12M15 6v12"/><path class="play-glyph" d="M8 5.5v13l10.5-6.5z"/></svg>
+        <span class="ctl-label"></span>
+      </button>
+    </div>
+  </footer>
+
   <script src="app.js"></script>
+  <script type="module" src="twin-view.js"></script>
 </body>
 </html>
