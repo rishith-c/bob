@@ -1,0 +1,54 @@
+{
+ "id": "sg90",
+ "name": "TowerPro SG90 9 g micro servo",
+ "category": "actuator",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "dims_mm": [
+  43.71,
+  30.09,
+  60.31
+ ],
+ "body_dims_mm": [
+  11.8,
+  29.9,
+  32.4
+ ],
+ "file": "parts/sg90.glb",
+ "bytes": 1361448,
+ "tris": 75654,
+ "source_url": "Envelope measured from the step.parts SG90 model https://www.step.parts/parts/sg90_micro_servo (case 22.5 x 11.8 mm, case top 22.7 mm, ears 32.4 mm overall at 15.9-18.4 mm with 2 mm holes 26.9 mm apart, gear cover to 26.7 mm, 4.6 mm 21T spline to 29.9 mm, output 5.9 mm from the end); detail (parting lines, case screws, ear slots, wire-exit boss, spline with horn-screw hole, label, ~256 mm brown/red/orange ribbon lead, 3-pin 2.54 mm female plug) modelled in library/src/sg90.py, built by library/src/build_sg90.py",
+ "license": "step.parts model used for dimensions only; model, maps and scripts: repo license. Label text is plain type (no logo artwork).",
+ "frame_note": "GLB metres, Y up, origin bottom-centre of the bbox (servo + coiled lead); servo standing on its bottom cover, output spline up (+Y) at the -Z end of the case; lead leaves the +Z end and coils on the desk; plug lies flat with its socket face toward +X",
+ "approx_note": "Lead length (~256 mm) and the coiled lay are illustrative; the step.parts model gives no screws, label or lead, so those details follow the common SG90 and are not dimensioned from a drawing",
+ "anchors_note": "horn = top of the output spline on its axis (ray-cast down: 2.6 mm into the horn-screw hole; 1.2 mm off-axis it hits the spline top at 0.0 mm); GND/5V/SIG = centre of each plug socket opening on the +X face, plug inward direction -X, 4.1 mm open socket depth (ray-cast along -X); pin order brown GND, red 5V, orange SIG",
+ "anchors": {
+  "horn": [
+   0.015954,
+   0.03009,
+   -0.019053
+  ],
+  "GND": [
+   0.004554,
+   0.00154,
+   0.004207
+  ],
+  "5V": [
+   0.004554,
+   0.00154,
+   0.006747
+  ],
+  "SIG": [
+   0.004554,
+   0.00154,
+   0.009287
+  ]
+ },
+ "plug_inward": [
+  -1.0,
+  0.0,
+  0.0
+ ],
+ "thumb": "thumbs/sg90.png"
+}

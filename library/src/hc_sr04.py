@@ -12,15 +12,15 @@ from build123d import *
 L, W, T = 45.0, 20.0, 1.6
 CX, CY = 13.0, 0.6            # transducer centres at x = +/-13, slightly above the board centre
 R, H, STAND = 8.0, 12.0, 0.4
+TPINS = [(sx * (CX + 5.3), CY + sy * 2.5) for sx in (-1, 1) for sy in (-1, 1)]
 
 with BuildPart() as pcb:
     Box(L, W, T, align=(Align.CENTER, Align.CENTER, Align.MIN))
     fillet(pcb.edges().filter_by(Axis.Z), 0.6)
     with Locations(*[(sx * 21.0, sy * 8.5) for sx in (-1, 1) for sy in (-1, 1)]):
         Hole(1.1)
-    with Locations((-CX, CY), (CX, CY)):      # transducer pin holes (hidden under the cans)
-        with Locations((-2.5, 0), (2.5, 0)):
-            Hole(0.5)
+    with Locations(*TPINS):                   # transducer leads (outboard of the back-side chips)
+        Hole(0.5)
 
 def transducer(x):
     # aluminium can: straight wall, rolled-in rim at the top, all one revolved profile (z from the board face)
@@ -43,5 +43,13 @@ for x in (-CX, CX):
     c, m, f = transducer(x)
     c.label, m.label, f.label = 'can', 'mesh', 'felt'
     parts += [c, m, f]
+for x, y in TPINS:   # lead tails with solder fillets on the back
+    with BuildPart() as sj:
+        with BuildSketch(Plane.XZ) as sk:
+            with BuildLine():
+                Polyline((0, -1.3), (0.3, -1.3), (0.3, -0.55), (0.85, -0.02), (0.85, 0.0), (0, 0.0), close=True)
+            make_face()
+        revolve(axis=Axis.Z)
+    j = Pos(x, y, 0) * sj.part; j.label = 'solder'; parts.append(j)
 export_step(Compound(children=parts, label='hc_sr04'), sys.argv[1])
 print('bbox', Compound(parts).bounding_box().size)

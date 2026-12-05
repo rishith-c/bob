@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import make_glb as M, textures as T
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 C, OUT = sys.argv[1], sys.argv[2]
-T_PCB, CX, CY, YP = 1.6, 13.0, 0.6, -7.5
+T_PCB, CX, CY, YP = 1.6, 13.0, 0.6, -5.96   # header pads: housing ends flush with the bottom edge
 PINX = {'VCC': -3.81, 'TRIG': -1.27, 'ECHO': 1.27, 'GND': 3.81}
 rng = np.random.default_rng(9)
 
@@ -61,7 +61,7 @@ for sx in (-1, 1):
 for x in PINX.values():
     circ(d['pad'], x, YP, 0.85); circ(d['hole'], x, YP, 0.5)
 for nm, x in PINX.items():
-    txt(d['silk'], {'VCC': 'Vcc', 'TRIG': 'Trig', 'ECHO': 'Echo', 'GND': 'Gnd'}[nm], x, -4.3, 0.95)
+    txt(d['silk'], {'VCC': 'Vcc', 'TRIG': 'Trig', 'ECHO': 'Echo', 'GND': 'Gnd'}[nm], x, -3.45, 0.85)
 txt(d['silk'], 'HC-SR04', 0, 2.4, 1.55, font=FB)
 txt(d['silk'], 'T', -CX - 6.9, -7.4, 1.4, font=FB); txt(d['silk'], 'R', CX + 6.9, -7.4, 1.4, font=FB)
 for x0 in (-2.44, 2.44): circ(d['pad'], x0, 6.5, 0.75)
@@ -79,7 +79,7 @@ for nm, x, y, r in back_parts:
         for s in (-1, 1):
             o = (i - (n - 1) / 2) * 1.27
             pads.append((x + (s * 2.7 if r == 0 else o), y + (o if r == 0 else s * 2.7), 0.6 if r == 0 else 1.5, 1.5 if r == 0 else 0.6))
-passives = [('r0805', -3.5, -2.5, 0), ('r0805', -3.5, -5.0, 0), ('c0805', 3.5, -2.5, 0), ('r0805', 3.5, -5.0, 0), ('c0805', -6.0, 6.8, 90),
+passives = [('r0805', -3.5, -2.5, 0), ('r0805', -7.0, -4.6, 0), ('c0805', 3.5, -2.5, 0), ('r0805', 7.0, -4.6, 0), ('c0805', -6.0, 6.8, 90),
             ('r0805', 6.0, 6.8, 90), ('c0805', -17.0, -6.5, 0), ('r0805', 17.0, -6.5, 0), ('c0805', 0.0, 7.6, 0), ('r0805', -8.0, -7.6, 0),
             ('r0805', 8.0, -7.6, 0), ('c0805', -17.5, 7.0, 90), ('c0805', 17.5, 7.0, 90)]
 for nm, x, y, r in passives:
@@ -90,21 +90,29 @@ for x, y, w, h in pads:
 for sx in (-1, 1):
     for sy in (-1, 1):
         circ(d['pad'], sx * 21, sy * 8.5, 1.9, True); circ(d['hole'], sx * 21, sy * 8.5, 1.1, True)
-    for k in (-2.5, 2.5): circ(d['pad'], sx * CX + k, CY, 0.9, True); circ(d['hole'], sx * CX + k, CY, 0.45, True)
+    for sy in (-1, 1): circ(d['pad'], sx * (CX + 5.3), CY + sy * 2.5, 0.95, True)
 for x in PINX.values(): circ(d['pad'], x, YP, 0.85, True); circ(d['hole'], x, YP, 0.5, True)
 for x0 in (-2.44, 2.44): circ(d['pad'], x0, 6.5, 0.75, True)
-for i in range(26):   # routed traces between the chips, passives and through-holes (45 degree jogs)
-    x, y = rng.uniform(-19, 19), rng.uniform(-8.5, 8.5); pts = [(x, y)]
-    for _ in range(3):
-        dx, dy = rng.choice([-1, 0, 1]) * rng.uniform(2, 7), rng.choice([-1, 0, 1]) * rng.uniform(1, 4)
-        x, y = float(np.clip(x + dx, -20, 20)), float(np.clip(y + dy, -9, 9)); pts.append((x, y))
-    trace(d['cu'], pts, rng.choice([0.25, 0.3, 0.4]), True)
+chip_pads = [q for q in pads[:2 * (8 + 7 + 4)]]
+targets = [q for q in pads[2 * (8 + 7 + 4):]] + [(sx * (CX + 5.3), CY + sy * 2.5, 0, 0) for sx in (-1, 1) for sy in (-1, 1)] + [(x, YP, 0, 0) for x in PINX.values()]
+def route(a, b, w):   # out of the pad, straight run, one 45-degree jog into the target (how a CAD router leaves it)
+    (x0, y0), (x1, y1) = a, b; dx, dy = x1 - x0, y1 - y0
+    if abs(dx) > abs(dy):
+        xm = x1 - np.sign(dx) * abs(dy); pts = [(x0, y0), (xm, y0), (x1, y1)]
+    else:
+        ym = y1 - np.sign(dy) * abs(dx); pts = [(x0, y0), (x0, ym), (x1, y1)]
+    trace(d['cu'], pts, w, True)
+for i, q in enumerate(chip_pads):
+    if i % 3 == 2: continue
+    t = targets[int(rng.integers(len(targets)))]
+    route((q[0], q[1]), (t[0], t[1]), float(rng.choice([0.25, 0.3])))
+for k in range(len(targets) - 1):
+    if k % 2 == 0: route((targets[k][0], targets[k][1]), (targets[k + 1][0], targets[k + 1][1]), 0.4)
 for nm, x, y, r in back_parts:
-    w, h = (3.9, {'so16': 9.9, 'so14': 8.7, 'so8': 4.9}[nm]) if r == 90 else ({'so8': 4.9}[nm], 3.9)
-    if r == 0: w, h = 4.9, 3.9
+    w, h = ({'so16': 9.9, 'so14': 8.7}[nm], 3.9) if r == 90 else (3.9, 4.9)
     a, b = px(x - w / 2 - 0.3, y + h / 2 + 0.3, True), px(x + w / 2 + 0.3, y - h / 2 - 0.3, True)
     d['silk'].rectangle([min(a[0], b[0]), a[1], max(a[0], b[0]), b[1]], outline=255, width=int(0.15 * PX))
-txt(d['silk'], 'U1', -11.5, -6.6, 0.9, True); txt(d['silk'], 'U2', 11.0, -6.6, 0.9, True); txt(d['silk'], 'U3', 0, 6.0, 0.9, True)
+txt(d['silk'], 'U1', -11.5, -6.6, 0.9, True); txt(d['silk'], 'U2', 11.0, -6.6, 0.9, True); 
 bb_, bo, bn = compose(B_, 'back')
 
 # ---------------- geometry
@@ -120,7 +128,10 @@ for g in M.load_cache(os.path.join(C, 'hc')):
     elif lab == 'mesh':
         cx = 1 if P[:, 0].mean() > 0 else -1
         add('mesh', P, N, F, M.rect_uv(P, (cx * CX - 6.75, CY - 6.75, cx * CX + 6.75, CY + 6.75)))
-    else: add(lab, P, N, F)
+    elif lab == 'can':
+        rim = P[F].mean(1)[:, 2] > T_PCB + 0.4 + 12.0 - 1.3
+        add('can', P, N, F[~rim]); add('can_rim', P, N, F[rim])
+    else: add('tin' if lab == 'solder' else lab, P, N, F)
 
 def kicad(name, colmap, rot, dx, dy, back=False, remap=None):
     for g in M.load_cache(os.path.join(C, name)):
@@ -149,17 +160,16 @@ def mark(lines, w, h):
     return im
 marks = {'chip_so16': (mark([('MAX232', 120), ('CSE 1925', 90)], 1000, 400), 90),
          'chip_so14': (mark([('LM324', 120), ('KA 1932', 90)], 880, 400), 90),
-         'chip_so8': (mark([('EM78P153S', 64), ('1928B', 56)], 500, 400), 0)}
+         'chip_so8': (mark([('EM78P', 70), ('153S', 70), ('1928B', 56)], 400, 500), 0)}
 
 # ---------------- upright transform, UVs for chips (in board coords before the transform)
 for p in prims:
     if p[0] in marks:
         im, r = marks[p[0]]
         x, y = [(bx, by) for nm, bx, by, rr in back_parts if 'chip_' + nm == p[0]][0]
-        hw, hh = (1.95, {'chip_so16': 4.95, 'chip_so14': 4.35}[p[0]]) if r == 90 else (2.45, 1.95)
+        hw, hh = ({'chip_so16': 4.95, 'chip_so14': 4.35}[p[0]], 1.95) if r == 90 else (1.95, 2.45)
         Px, Py = p[1][:, 0] - x, p[1][:, 1] - y
-        if r == 90: uv = M.rect_uv(np.stack([Py, -Px, Px * 0], 1), (-hh, -hw, hh, hw))
-        else: uv = M.rect_uv(np.stack([-Px, Py, Px * 0], 1), (-hw, -hh, hw, hh))
+        uv = M.rect_uv(np.stack([-Px, Py, Px * 0], 1), (-hw, -hh, hw, hh))
         p[4] = uv
 for p in prims:
     p[1] = upright(p[1]); p[2] = upright(p[2])
@@ -173,22 +183,23 @@ over = ((np.floor(U) + np.floor(V)) % 2) * 2 - 1
 hx = wx * (0.6 + 0.4 * over * np.cos(np.pi * (V % 1 - 0.5) * 2) ** 2 * 0 + 0.3 * np.sin(np.pi * V) * over)
 hy = wy * (0.6 - 0.3 * np.sin(np.pi * U) * over)
 hm = np.maximum(hx, hy); wire = (hm > 0.05).astype(np.float32)
-col = np.where(wire[..., None] > 0, (170 + 60 * hm[..., None]) * np.array([1.0, 1.0, 1.02]), np.array([18, 18, 18]))
+col = np.where(wire[..., None] > 0, (190 + 55 * hm[..., None]) * np.array([1.0, 1.0, 1.02]), np.array([22, 22, 22]))
 mesh_base = Image.fromarray(col.clip(0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)
-mesh_orm = Image.fromarray(np.stack([np.ones_like(hm), 0.35 + 0.5 * (1 - wire), wire], -1).__mul__(255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)
+mesh_orm = Image.fromarray(np.stack([np.ones_like(hm), 0.3 + 0.55 * (1 - wire), wire], -1).__mul__(255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)
 mesh_n = T.normal_from_height(hm, 3.0).resize((1024, 1024), Image.LANCZOS)
 nB, oB = T.brushed(512, 0.34, 0.05, 1.0, axis=0); nP, oP = T.plastic(256, 0.42, 0.05, 1.0); nF, oF = T.rubber(256, 0.95)
 mats = {
  'pcb_front': {'color': '#ffffff', 'rough': 1.0, 'metal': 1.0, 'base': J(fb), 'orm': J(fo, 90), 'normal': J(fn, 90), 'normal_scale': 0.5, 'clearcoat': (0.15, 0.35)},
  'pcb_back': {'color': '#ffffff', 'rough': 1.0, 'metal': 1.0, 'base': J(bb_), 'orm': J(bo, 90), 'normal': J(bn, 90), 'normal_scale': 0.5, 'clearcoat': (0.15, 0.35)},
  'pcb_edge': {'color': '#2c3a2a', 'rough': 0.6},
- 'can': {'color': '#c9cbcd', 'metal': 1.0, 'rough': 0.36, 'normal': J(nB, 85), 'orm': J(oB, 85), 'normal_scale': 0.25, 'uv': 1},
+ 'can': {'color': '#cdcfd1', 'metal': 1.0, 'rough': 0.45, 'normal': J(nB, 85), 'orm': J(oB, 85), 'normal_scale': 0.25, 'uv': 1},
+ 'can_rim': {'color': '#d2d3d5', 'metal': 1.0, 'rough': 0.62},
  'mesh': {'color': '#ffffff', 'rough': 1.0, 'metal': 1.0, 'base': J(mesh_base), 'orm': J(mesh_orm), 'normal': J(mesh_n), 'normal_scale': 1.0},
  'felt': {'color': '#151515', 'rough': 0.95},
  'header_black': {'color': '#0f0f10', 'rough': 0.34, 'normal': J(nP, 85), 'orm': J(oP, 85), 'normal_scale': 0.15, 'uv': 1, 'clearcoat': (0.3, 0.25)},
  'gold': {'color': '#e8c47c', 'metal': 1.0, 'rough': 0.22},
  'tin': {'color': '#c6c8ca', 'metal': 1.0, 'rough': 0.28},
- 'xtal_can': {'color': '#d4d5d6', 'metal': 1.0, 'rough': 0.22},
+ 'xtal_can': {'color': '#d4d5d6', 'metal': 1.0, 'rough': 0.42},
  'pin1': {'color': '#3a3a3c', 'rough': 0.6},
  'white_body': {'color': '#e9e6da', 'rough': 0.45},
  'resistor_top': {'color': '#151515', 'rough': 0.5},

@@ -17,7 +17,7 @@ const SHOTS = ['overview', 'close', 'orbit', 'top'];
 const FACES = ['top', 'bottom', 'side', 'end']; // which face of a part points at the camera
 const DEFAULT_PARTS = ['raspberry-pi-5', 'raspberry-pi-4', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n',
   'hc-sr04', 'pca9685', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
-  'm3-standoff', 'm3-screw', 'jumper-mm', 'jumper-mf'];
+  'm3-standoff', 'm3-screw', 'jumper-mm', 'jumper-mf', 'jumper-ff'];
 const MODEL = process.env.BOB_BRAIN_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.BOB_BRAIN_EFFORT || 'low';
 const TURN_TIMEOUT = Number(process.env.BOB_BRAIN_TIMEOUT_MS) || 45000;

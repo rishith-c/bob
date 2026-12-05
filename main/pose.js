@@ -10,7 +10,7 @@
 
 const GRID = 180;                 // cells along the longer side of a part's search window
 const KNOWN_MM = {                // long side seen from above, connectors included
-  'raspberry-pi-5': 88, 'raspberry-pi-4': 88, 'arduino-uno': 75, 'l298n': 43, 'hc-sr04': 45, 'pca9685': 62.5,
+  'raspberry-pi-5': 88, 'raspberry-pi-4': 88, 'arduino-uno': 75, 'l298n': 43, 'hc-sr04': 45, 'pca9685': 62.5, 'breadboard': 82.6,
 };
 
 function median(values) {

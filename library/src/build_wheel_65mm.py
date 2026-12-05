@@ -7,12 +7,12 @@ import make_glb as M, textures as T
 groups = M.load_cache(sys.argv[1])
 frame = M.Frame(groups)
 # ORM roughness is multiplied by roughnessFactor: textured materials keep factor 1.0
-nP, oP = T.plastic(512, 0.46, 0.07, 1.4); nR, oR = T.rubber(512, 0.86)
+nP, oP = T.plastic(512, 0.46, 0.07, 1.4); nR, oR = T.rubber(512, 0.8)
 J = lambda im: M.img_bytes(im, 'PNG')
 nP, oP, nR, oR = map(J, (nP, oP, nR, oR))
 mats = {
   'yellow': {'color': '#f2b705', 'rough': 1.0, 'normal': nP, 'orm': oP, 'normal_scale': 0.18, 'uv': 1, 'clearcoat': (0.15, 0.35)},
-  'rubber': {'color': '#1a1a1a', 'rough': 1.0, 'normal': nR, 'orm': oR, 'normal_scale': 0.35, 'uv': 1},
+  'rubber': {'color': '#202020', 'rough': 1.0, 'normal': nR, 'orm': oR, 'normal_scale': 0.35, 'uv': 1},
 }
 CLS = {'tyre': 'rubber', 'hub': 'yellow'}
 prims = []

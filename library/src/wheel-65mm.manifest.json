@@ -1,0 +1,27 @@
+{
+ "id": "wheel-65mm",
+ "name": "65 mm robot wheel for TT motors (yellow 6-spoke hub, black rubber tyre)",
+ "category": "mechanical",
+ "dims_mm": [
+  65,
+  65,
+  26.68
+ ],
+ "file": "parts/wheel-65mm.glb",
+ "bytes": 2938908,
+ "source_url": "build123d model library/src/wheel_65mm.py to the common 65 x 26 mm TT-motor wheel dimensions (D bore 5.4 mm / 3.7 mm flats to match tt-motor); built by library/src/build_wheel_65mm.py",
+ "license": "original model (same license as this repo)",
+ "units": "m",
+ "frame": "bob",
+ "version": 1,
+ "tris": 52848,
+ "anchors": {
+  "axle": [
+   0,
+   0.0325,
+   -0.005
+  ]
+ },
+ "anchors_note": "axle = centre of the D-bore mouth on the inner (motor-side) face of the hub boss. The wheel stands on its tyre; axis is GLB Z, inner face towards -Z, so it slides onto tt-motor shaft_r with the bore flats aligned (flat normals along GLB X on both parts). Bore depth 11 mm, M2 screw hole through to a counterbore on the outer face.",
+ "thumb": "thumbs/wheel-65mm.png"
+}
