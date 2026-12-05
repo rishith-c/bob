@@ -56,7 +56,7 @@ test('vision boundary and failure handling', async (t) => {
       return { ok: true, json: async () => ({ outputs: [{ type: 'text',
         text: JSON.stringify({ seen: 'The bracket holes are visible.', confident, ask: '' }) }] }) };
     };
-    const result = await look({ image, step: 'bracket' });
+    const result = await look({ image, step: require('../demo/steps.json').find(s => s.id === 'bracket') });
     assert.equal(result.simulated, false);
     assert.equal(result.confident, confident);
     assert.match(result.ask, /confirm/);
