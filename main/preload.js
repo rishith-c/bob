@@ -1,0 +1,9 @@
+// The only bridge between the page and the main process. This is the shared contract: change it only with a heads-up.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('bob', {
+  platform: process.platform,
+  steps: () => ipcRenderer.invoke('bob:steps'),                 // -> [{ id, say, check }]
+  look: (req) => ipcRenderer.invoke('bob:look', req),           // { image: base64 jpeg, step } -> { seen, confident, ask?, simulated }
+  speak: (req) => ipcRenderer.invoke('bob:speak', req),         // { text } -> { audio: base64 mp3 | null, simulated }
+});

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+  <title>Bob</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><span class="wordmark">bob</span><span id="mode" class="mode"></span></header>
+  <main>
+    <section class="view">
+      <video id="camera" autoplay playsinline muted></video>
+      <p id="camera-status" class="status">Camera off</p>
+    </section>
+    <section class="guide">
+      <p class="label">Current step</p>
+      <h1 id="step">Loading steps…</h1>
+      <p id="seen" class="seen"></p>
+      <div class="row">
+        <button id="repeat">Repeat</button>
+        <button id="look">Look</button>
+        <button id="next">Next step</button>
+      </div>
+      <div class="row controls">
+        <button id="cam-toggle" aria-pressed="false">Camera: off</button>
+        <select id="cam-pick" aria-label="Camera"></select>
+        <button id="mute" aria-pressed="false">Voice: on</button>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

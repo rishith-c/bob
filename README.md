@@ -9,4 +9,4 @@ Built at Sapiens, a hackathon for human intelligence (Entrepreneurs First SF, 20
 
 - Contributors and agents: start with [AGENTS.md](AGENTS.md).
 - Design brief: [docs/brief.md](docs/brief.md).
-- Setup: copy `.env.example` to `.env` and add your keys. Never commit `.env`.
+- A macOS app (Electron). Build on Windows or Mac: `npm install`, then `npm start`. Keys go in `.env` (copy `.env.example`), never committed.

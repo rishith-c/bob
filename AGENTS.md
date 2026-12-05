@@ -5,7 +5,7 @@ Read this whole file before you touch the repo. It is for every human on the tea
 
 ## What we are building
 
-**Bob** is a voice assistant for a physical workbench. A camera on a tripod looks straight down at the desk. Bob uses
+**Bob** is a voice assistant for a physical workbench, shipped as a **macOS app**. A camera on a tripod looks straight down at the desk. Bob uses
 that view to understand the build and talks the maker through it one step at a time. The voice is ElevenLabs.
 
 - Tagline: **Build it with Bob.**
@@ -29,39 +29,85 @@ that view to understand the build and talks the maker through it one step at a t
   maker gets steps right. Keep that visible in the demo.
 - **Feature freeze at 16:00.** After 16:00, only bug fixes, the demo video and the submission text. Nothing new.
 
+## It's a macOS app, built by people on Windows
+
+**What ships:** a desktop **macOS app** (Electron), demoed on Rishith's Mac with a Logitech Brio webcam on a tripod
+looking down at the desk.
+**Who builds it:** Aarav and Varun work on **Windows**. The same Electron code runs on both, so build and test your
+feature on Windows, push it, and Rishith pulls and tests it on the Mac.
+
+```
+you (Windows): npm install, npm start, build the feature, test it, push to main
+Rishith (Mac): git pull, npm install, npm start, test on the real camera and mic, then npm run dist:mac for the .app
+```
+
+Rules that keep it working on both:
+
+- **No platform-only code** in shared files. Use web APIs in `web/` and Node and Electron APIs in `main/`. If something
+  truly differs, branch on `process.platform` (`'darwin'` or `'win32'`) and handle both.
+- **Paths:** always `path.join(__dirname, ...)`. Never hard-code `/` or `\`, never use absolute paths like `C:\...`
+  or `/Users/...`.
+- **No shell scripts** (`.sh`, `.bat`, `.ps1`). Anything runnable goes in `package.json` scripts and uses Node.
+- **Line endings:** `.gitattributes` forces LF. Don't fight it. If your editor shows every line changed, stop and tell
+  the team.
+- **Filenames:** lowercase, no spaces. macOS and Windows both ignore case, so `Camera.js` and `camera.js` would
+  collide.
+- **Camera and mic on the Mac:** macOS asks for permission the first time. The app requests it in `main/main.js`, and
+  `package.json` (`build.mac.extendInfo`) holds the usage text. When you run with `npm start`, macOS asks on behalf of
+  the app that launched it, so run it from Terminal. On Windows, check Settings > Privacy > Camera if the preview stays
+  black.
+- **Camera choice:** there may be several cameras (laptop, Brio, a phone). The page lists them and defaults to the
+  external one. Never assume camera 0.
+- **Audio:** play speech through the page (`new Audio(...)`), not a native player, so both platforms behave the same.
+- **Say what you tested on.** Commit messages end with `[tested: win]`, `[tested: mac]` or `[tested: win+mac]`.
+  Rishith adds the mac check. Anything camera- or mic-related isn't done until it's `[tested: mac]`.
+
+## Run it
+
+```
+git clone https://github.com/rishith-c/bob.git
+cd bob
+npm install
+copy .env.example .env      (Windows)    or    cp .env.example .env    (Mac)
+npm start
+```
+
+Node 20 or newer. With no keys in `.env`, the app runs in simulated mode and says so.
+Mac only: `npm run dist:mac` builds an unsigned `dist/mac*/Bob.app`. The first time, right-click it and choose Open.
+
 ## Team and lanes
 
-Four people, each with their own agents. Each lane owns its folder. **Don't edit another lane's files**: ask the
-owner in the team chat, or change only the shared contract below and tell everyone.
+Four people, each with their own agents. Each lane owns its files. **Don't edit another lane's files**: ask the owner
+in the team chat, or change only the shared contract below and tell everyone.
 
-| Person | Lane | Owns |
-|---|---|---|
-| Rishith | App UI and brand: landing, workbench screen, mascot, type, controls | `web/` |
-| Aarav | Vision: camera frames to "what Bob sees", orientation checks, the "can you turn it toward me?" moment | `server/vision*`, `web/camera*` |
-| Varun | Voice: ElevenLabs TTS, mic and speech input, repeat, slow down and mute | `server/voice*`, `web/voice*` |
-| Mario (arrives late) | Demo and submission: guide script for the chassis build, demo video, Devpost text, final run-through | `demo/`, `docs/submission.md` |
+| Person | Machine | Lane | Owns |
+|---|---|---|---|
+| Rishith | Mac | App UI and brand, Mac testing, packaging the .app | `web/index.html`, `web/style.css`, `web/assets/`, `package.json` build config |
+| Aarav | Windows | Vision: frames to "what Bob sees", orientation checks, the "can you turn it toward me?" moment | `main/vision.js`, camera code in `web/app.js` |
+| Varun | Windows | Voice: ElevenLabs TTS, mic and speech input, repeat, slow down and mute | `main/voice.js`, voice code in `web/app.js` |
+| Mario (arrives late) | ? | Demo and submission: the guided chassis build, demo video, Devpost text, final run-through | `demo/`, `docs/submission.md` |
 
-Swap lanes if you like, then update this table in the same commit. Until Mario arrives, whoever is free takes `demo/`.
+`web/app.js` is shared. Keep your part in its own clearly named functions, and pull right before you edit it.
+Until Mario arrives, whoever is free takes `demo/`.
 
-## Stack and layout
-
-Keep it boring so four people and their agents can work at once without setup fights.
+## Layout
 
 ```
-web/        static frontend: plain HTML, CSS, JS. No build step.
-server/     one small server: serves web/, holds API keys, proxies vision and voice calls
-demo/       the guided build script (steps, voice lines), sample frames and states for no-camera mode
-docs/       brief.md (design brief), submission.md (Devpost text)
+main/main.js      Electron main process: window, camera and mic permission, IPC. Reads .env. Keys stay here.
+main/preload.js   THE shared contract: the only bridge from the page to main (window.bob)
+main/vision.js    vision lane: look({ image, step }) -> { seen, confident, ask?, simulated }
+main/voice.js     voice lane: speak({ text }) -> { audio: base64 mp3 | null, simulated }
+web/              the page: index.html, style.css, app.js. Plain HTML, CSS and JS, no build step.
+demo/steps.json   the guided build: [{ id, say, check }]
+docs/             brief.md (design brief), submission.md (Devpost text)
 ```
 
-- **API keys live only on the server**, read from `.env`. `.env` is gitignored; copy `.env.example`. Never put a key in
-  `web/`, a commit, a screenshot or the chat.
-- Shared contract between lanes. Change it only with a heads-up to the team:
-  - `POST /api/look` gets `{ image: <base64 jpeg>, step }` and returns `{ seen, confident: bool, ask?: string }`
-  - `POST /api/speak` gets `{ text }` and returns `audio/mpeg`
-  - `GET /api/steps` returns the guided build: `[{ id, say, check }]`
-- **Simulated mode must always work.** With no camera, no keys or no network, the app runs on `demo/` sample frames
-  and canned lines, and labels itself clearly as a demo. The live demo in a noisy, crowded room depends on this.
+- **API keys live only in `main/`**, read from `.env` (gitignored; copy `.env.example`). Never put a key in `web/`, a
+  commit, a screenshot or the chat. `web/` reaches the internet only through `window.bob`.
+- **The contract** is `window.bob` in `main/preload.js`: `steps()`, `look({ image, step })`, `speak({ text })`.
+  To add a call, add it in `preload.js` and `main.js` in the same commit and tell the team.
+- **Simulated mode must always work.** With no camera, no keys or no network, the app runs on canned answers and
+  labels itself "Demo mode". The live demo in a crowded room depends on it.
 
 ## Design rules (short version; details in `docs/brief.md`)
 
@@ -85,7 +131,8 @@ docs/       brief.md (design brief), submission.md (Devpost text)
 4. **Never** `git push --force`, `git reset --hard` on shared history, or rewrite someone else's commits. On a
    conflict in a file outside your lane, keep their version and tell them.
 5. **Never commit** `.env`, keys, `node_modules/`, large videos (put demo videos in a shared Drive) or files over 5 MB.
-6. **Don't break `main`.** Before you push, load the app and check that your change works and the page still opens.
+6. **Don't break `main`.** Before you push, run `npm start` and check that your change works and the app still opens.
+   Commit `package-lock.json` whenever you add a dependency. Add as few dependencies as you can.
 7. Agents: commit your own work with a clear message. Don't "clean up", reformat or refactor files you weren't asked to
    change. Report problems in other lanes to your human instead of fixing them.
 

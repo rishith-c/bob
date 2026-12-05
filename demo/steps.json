@@ -1,0 +1,6 @@
+[
+  { "id": "power", "say": "Before we start, unplug the battery and set it aside.", "check": "battery disconnected and away from the chassis" },
+  { "id": "plate", "say": "Put the chassis plate flat, with the motor cutouts facing you.", "check": "plate flat, cutouts toward the maker" },
+  { "id": "bracket", "say": "Turn the bracket so the two holes face up.", "check": "bracket holes facing up" },
+  { "id": "motor", "say": "Slide the left motor into the bracket, shaft pointing out.", "check": "left motor seated, shaft outward" }
+]

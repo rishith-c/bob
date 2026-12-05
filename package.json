@@ -1,0 +1,30 @@
+{
+  "name": "bob",
+  "productName": "Bob",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Build it with Bob. Bob sees your workbench from above and talks you through the build.",
+  "main": "main/main.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac --dir"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bob.workbench",
+    "productName": "Bob",
+    "files": ["main/**", "web/**", "demo/**", "package.json"],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "extendInfo": {
+        "NSCameraUsageDescription": "Bob looks at your workbench through the overhead camera to guide your build.",
+        "NSMicrophoneUsageDescription": "Bob listens so you can ask it to repeat, slow down or look."
+      }
+    }
+  }
+}
