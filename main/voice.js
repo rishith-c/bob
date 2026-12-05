@@ -241,4 +241,4 @@ async function warm(lines = [], { slow = false } = {}) {
   return ready;
 }
 
-module.exports = { speak, listen, live, warm, spoken, pieces, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };
+module.exports = { speak, listen, live, warm, spoken, pieces, edge, sharedReady: shared, _reset: () => { cache.clear(); dead.clear(); inflight.clear(); } };

@@ -1,0 +1,94 @@
+// ElevenLabs Agent brain, with the agent's WebSocket faked: no key, no network.
+// node --test main/agent.test.js
+const { test, beforeEach, after } = require('node:test');
+const assert = require('node:assert/strict');
+const agent = require('./agent');
+
+const saved = { fetch: global.fetch, WebSocket: global.WebSocket, env: { ...process.env } };
+after(() => { Object.assign(global, { fetch: saved.fetch, WebSocket: saved.WebSocket }); process.env = saved.env; });
+
+let sockets, reply;
+class FakeSocket {
+  constructor(url) {
+    this.url = url; this.sent = []; this.handlers = {};
+    sockets.push(this);
+    setImmediate(() => this.emit('open'));
+  }
+  addEventListener(name, fn) { (this.handlers[name] ??= []).push(fn); }
+  emit(name, data) { for (const fn of this.handlers[name] || []) fn(data === undefined ? {} : { data: JSON.stringify(data) }); }
+  send(raw) {
+    const m = JSON.parse(raw);
+    this.sent.push(m);
+    if (m.type === 'conversation_initiation_client_data') {
+      setImmediate(() => { this.emit('message', { type: 'ping', ping_event: { event_id: 7 } }); this.emit('message', { type: 'conversation_initiation_metadata' }); });
+    }
+    if (m.type === 'user_message') setImmediate(() => this.emit('message', { type: 'agent_response', agent_response_event: { agent_response: reply(m.text) } }));
+  }
+  close() { this.emit('close', undefined); }
+}
+
+beforeEach(() => {
+  agent.reset();
+  sockets = [];
+  process.env = { ...saved.env, ELEVENLABS_API_KEY: 'test-only-key', ELEVENLABS_AGENT_ID: 'agent_test1234', SUPABASE_URL: '', GITHUB_TOKEN: '', BOB_TEAM_TOKEN: '' };
+  global.WebSocket = FakeSocket;
+  global.fetch = async (url) => {
+    assert.match(String(url), /get-signed-url\?agent_id=agent_test1234$/);
+    return new Response(JSON.stringify({ signed_url: 'wss://example.test/convai?token=abc' }), { status: 200 });
+  };
+});
+
+test('answers what the maker said, with Bob\'s own prompt, in Bob\'s reply format', async () => {
+  reply = (text) => JSON.stringify({ say: /boat/.test(text) ? 'A boat! Should it steer itself, or do you drive it from your phone?' : '?', phase: 'plan' });
+  let early = null;
+  const r = await agent.ask({ text: 'I want to build a boat' }, { onSay: (s) => { early = s; } });
+  assert.equal(r.say, 'A boat! Should it steer itself, or do you drive it from your phone?');
+  assert.deepEqual([r.phase, r.simulated, r.via], ['plan', false, 'elevenlabs-agent']);
+  assert.equal(early, r.say);                                           // spoken as soon as it arrives
+  const ws = sockets[0];
+  assert.equal(ws.url, 'wss://example.test/convai?token=abc');
+  const hello = ws.sent[0];
+  assert.match(hello.conversation_config_override.agent.prompt.prompt, /You are Bob/);
+  assert.equal(hello.conversation_config_override.conversation.text_only, true);
+  assert.deepEqual(ws.sent.find((m) => m.type === 'pong'), { type: 'pong', event_id: 7 });
+});
+
+test('one conversation for the whole session, so the agent remembers; reset starts a new one', async () => {
+  const heard = [];
+  reply = (text) => { heard.push(text); return JSON.stringify({ say: 'Okay.', phase: 'plan' }); };
+  await agent.ask({ text: 'a boat' });
+  await agent.ask({ text: 'with a Jetson Nano, for fun' });
+  assert.equal(sockets.length, 1);
+  assert.deepEqual(heard, ['a boat', 'with a Jetson Nano, for fun']);
+  agent.reset();
+  await agent.ask({ text: 'start over' });
+  assert.equal(sockets.length, 2);
+});
+
+test('a plan with steps comes through parsed, ready for the build', async () => {
+  reply = () => '```json\n' + JSON.stringify({ say: 'Unplug the battery first.', phase: 'build', action: 'show_step',
+    plan: { title: 'RC boat', parts: ['mg996r', 'battery-pack'], steps: [
+      { id: 'power', say: 'Unplug the battery and set it aside.', check: 'battery away from the boat', scene: { part: 'battery-pack', action: 'place', shot: 'top' } },
+      { id: 'servo', say: 'Screw the servo to the hull.', check: 'servo on the hull' }] } }) + '\n```';
+  const r = await agent.ask({ text: 'ready' });
+  assert.equal(r.action, 'show_step');
+  assert.equal(r.plan.title, 'RC boat');
+  assert.equal(r.plan.steps.length, 2);
+  assert.equal(r.plan.steps[1].scene.action, 'inspect');                // filled in by the brain's parser
+});
+
+test('plain words instead of JSON are still spoken, and the phase is kept', async () => {
+  reply = () => 'Sure, a boat sounds great. What should it carry?';
+  const r = await agent.ask({ text: 'boat' });
+  assert.deepEqual([r.say, r.phase], ['Sure, a boat sounds great. What should it carry?', 'plan']);
+});
+
+test('no agent, no key, or a failure: null, so the scripted brain takes over', async () => {
+  delete process.env.ELEVENLABS_AGENT_ID;
+  assert.equal(agent.live(), false);
+  assert.equal(await agent.ask({ text: 'hi' }), null);
+  process.env.ELEVENLABS_AGENT_ID = 'agent_test1234';
+  global.fetch = async () => new Response('missing the permission convai_write', { status: 401 });
+  assert.equal(await agent.ask({ text: 'hi' }), null);
+  assert.equal(sockets.length, 0);
+});

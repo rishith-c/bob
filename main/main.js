@@ -42,6 +42,21 @@ const frames = {
   },
 };
 
+// Voice lane: on a laptop without Claude Code, Bob's brain is the team's ElevenLabs Agent (main/agent.js), so he
+// answers what the maker actually said instead of the demo script. Where Claude Code is signed in, nothing changes.
+const agent = require('./agent');
+async function think(req, onSay) {
+  if (!brain.available() && agent.live()) {
+    // The agent can't see camera frames: it is told plainly, and answers from the plan it made.
+    const text = typeof req?.image === 'string'
+      ? '(Bob, not the maker: the parts are laid out under the camera, but Bob cannot see camera frames on this laptop. Say so in a few words, assume the plan parts are there unless the maker said otherwise, use phase "inventory" with no action, and ask if they are ready to start building.)'
+      : req?.text;
+    const r = await agent.ask({ text }, { onSay });
+    if (r) return r;
+  }
+  return brain.ask(req, { onSay });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -76,7 +91,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('bob:listen', (_e, req) => voice.listen(req));
   ipcMain.handle('bob:twin', (_e, req) => twin.build(req));
   ipcMain.handle('bob:ask', async (e, req) => {
-    const r = await brain.ask(req, { onSay: (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); } });
+    const r = await think(req, (say) => { if (!e.sender.isDestroyed()) e.sender.send('bob:say', say); });
     // Claude says what each part is and roughly where; the pixels say exactly where and at what angle; then Claude
     // looks at a full-resolution close-up of each part to settle which model it is, which face is up and its heading.
     if (r.inventory?.seen?.length && typeof req?.image === 'string') {
@@ -111,7 +126,7 @@ app.whenReady().then(async () => {
         !Array.isArray(seen) || seen.length > 40) return { seen: Array.isArray(seen) ? seen : [] };
     return pose.refine({ data, width, height }, seen);
   });
-  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); });
+  ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); agent.reset(); });
   brain.warm();
   // Voice lane: have Bob's opening lines and the demo steps ready, so they play at once the first time.
   voice.warm([

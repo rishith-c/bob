@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.stt]
 verify_jwt = false
+
+[functions.agent]
+verify_jwt = false
