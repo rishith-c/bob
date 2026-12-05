@@ -1055,25 +1055,32 @@ async function trackTick() {
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
 }
 function trackReset() { trackingRevision++; trackWorker?.postMessage({ reset: true }); }
-// Hands-free checking: when the maker's hands leave the bench during a build step, Bob looks by himself. If the
-// check is clear he asks the maker to confirm; the current step stays until the maker chooses Next.
-let autoBusy = false;
+// Hands-free checking: when the maker's hands leave the bench during a build step, Bob looks by himself. A clear
+// check and he moves on by himself (the maker did the work, Bob only checked it); when something is off he says
+// so once and stays on the step. Safety steps never pass this way: they are the maker's word (makerConfirms).
+let autoBusy = false, autoAsked = null;
 async function autoCheck() {
   const step = steps[i];
   if (phase !== 'build' || !step || makerConfirms(step) || sampleBuild || paused || thinking || lookBusy || checkingNext || autoBusy || bobTalking) return;
   autoBusy = true;
   const revision = cameraRevision;
+  let pass = false;
   try {
     const r = await lookAtWorkbench();
     if (r && steps[i] === step) autoSeen = { step, revision, r };   // Next uses this look instead of taking another
-    if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated || !r.confident || r.ask) return;
-    window.bobMascot?.react?.('nod');
-    const confirmation = 'Does that match your build? Choose Next when you are ready.';
-    $('seen').textContent = [r.seen, confirmation].join(' ');
-    speak(confirmation);                             // keep the instruction in the main caption
+    if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated) return;
+    if (r.confident && !r.ask) {
+      $('seen').textContent = r.seen || '';
+      pass = true;
+    } else if (r.ask && !(autoAsked?.step === step && autoAsked.ask === r.ask)) {
+      autoAsked = { step, ask: r.ask };                // said once: the same remark is not repeated every time the hands leave
+      $('seen').textContent = [r.seen, r.ask].filter(Boolean).join(' ');
+      setBobState('unsure');
+      speak(r.ask);                                    // keep the instruction in the main caption
+    }
   } catch { /* the maker can still press Next */ } finally {
     autoBusy = false;
-    if (nextAfterAuto) { nextAfterAuto = false; nextStep(); }   // Next was pressed mid-look: answer it now
+    if (pass || nextAfterAuto) { nextAfterAuto = false; nextStep(); }   // clear, or Next was pressed mid-look
   }
 }
 // The camera can never prove power is off: these steps are the maker's word only (id "power", "(maker confirms)" in

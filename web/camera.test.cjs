@@ -474,15 +474,23 @@ test('worker cleanup exceptions and unreadable messages release tracking for ret
   assert.equal(app.run('lastSeen[0].id'), 'recovered-part');
 });
 
-test('automatic camera checks request maker confirmation without advancing or calling the brain', async () => {
+test('automatic camera checks: a clear look moves Bob on by himself, an unsure look stays and asks once', async () => {
   let calls = 0;
   const app = await page({ ask: async () => { calls++; }, look: async () => ({ seen: 'Both bracket holes are visible.', confident: true, simulated: false }) });
   await app.run('toggleCamera()');
   app.run('setPhase("build"); i = 2; stopSpeaking(); render()');
-  const instruction = app.elements.get('step').textContent;
   await app.run('autoCheck()');
-  assert.equal(app.run('i'), 2);
-  assert.equal(calls, 0);
-  assert.match(app.elements.get('seen').textContent, /Choose Next/);
-  assert.equal(app.elements.get('step').textContent, instruction);
+  assert.equal(calls, 1);                              // "done, next step" went to the brain without a press on Next
+  assert.doesNotMatch(app.elements.get('seen').textContent, /Choose Next/);
+
+  let asks = 0;
+  const unsure = await page({ ask: async () => { asks++; }, look: async () => ({ seen: 'One hole is hidden.', confident: false, ask: 'Turn the bracket so I can see both holes.', simulated: false }) });
+  await unsure.run('toggleCamera()');
+  unsure.run('setPhase("build"); i = 2; stopSpeaking(); render()');
+  const instruction = unsure.elements.get('step').textContent;
+  await unsure.run('autoCheck()');
+  assert.equal(unsure.run('i'), 2);
+  assert.equal(asks, 0);
+  assert.match(unsure.elements.get('seen').textContent, /Turn the bracket/);
+  assert.equal(unsure.elements.get('step').textContent, instruction);
 });
