@@ -1145,10 +1145,14 @@ async function trackTick() {
     }
     if (r?.seen && current()) {
       // A part lost for 2 s while another of the same kind is in plain view is that same part, moved: drop the stale copy.
+      // A part never jumps off the bench (onto a hand, a sleeve, the laptop beside it): such a find keeps the last pose.
+      const before = lastSeen;
+      r.seen = r.seen.map((p, k) => (before[k] && before[k].id === p.id && offBench(p) && !offBench(before[k])
+        ? { ...before[k], measured: false, lost: (before[k].lost || 0) + 1 } : p));
       lastSeen = r.seen.filter((p) => !(p.lost >= 30 && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
-      if (r.fresh && !calibrating) spot(r.fresh);
+      if (r.fresh && !calibrating && !offBench(r.fresh)) spot(r.fresh);
       if (r.settled && !calibrating) autoCheck();
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
@@ -1189,6 +1193,11 @@ async function autoCheck() {
 // the check, or a check about unplugging or disconnecting).
 function makerConfirms(step) { return !!step.code || step.id === 'power' || /maker confirms|unplug|disconnect/i.test(step.check || ''); }
 let autoSeen = null, nextAfterAuto = false;
+// Off the bench: more than 6% of the frame outside the table the tracker found (a part may hang over its edge a little).
+function offBench(p) {
+  const s = trackScale?.surface, m = 0.06;
+  return !!s && Number.isFinite(p?.x) && Number.isFinite(p?.y) && (p.x < s.x0 - m || p.x > s.x1 + m || p.y < s.y0 - m || p.y > s.y1 + m);
+}
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
 let spotBusy = false, benchNotes = [];
 async function spot(box) {
@@ -1200,7 +1209,7 @@ async function spot(box) {
   try {
     const r = await window.bob.spot({ image, box });
     const p = r?.part;
-    if (!p || !lastSeen || !stream || paused || request !== lookRevision || source !== stream || revision !== cameraRevision || inventory !== trackingRevision || phase !== currentPhase) return;
+    if (!p || offBench(p) || !lastSeen || !stream || paused || request !== lookRevision || source !== stream || revision !== cameraRevision || inventory !== trackingRevision || phase !== currentPhase) return;
     const lost = lastSeen.findIndex((s) => s.id === p.id && !s.measured);   // moved faster than the tracker
     if (lost >= 0) lastSeen = lastSeen.map((s, k) => (k === lost ? { ...s, ...p, key: s.key } : s));
     else {
