@@ -291,6 +291,34 @@ function recover(bmp, seen) {
   }
 }
 
+// The work surface (a mat, a sheet of paper, a table top): the big plain area the parts lie on, as a rectangle in
+// the frame { x0, y0, x1, y1 } (fractions of the width and of the height), or null when no plain area fills at least
+// an eighth of the frame. Its colour is the usual colour in the middle of the frame; the surface is the largest
+// joined-up patch of that colour, cut to the columns and rows it mostly fills (a hand or a cable does not move an edge).
+function surface(bmp) {
+  const { g, gw, gh } = coarse(bmp), n = gw * gh, ch = [[], [], []];
+  for (let gy = gh >> 2; gy < gh - (gh >> 2); gy += 2) for (let gx = gw >> 2; gx < gw - (gw >> 2); gx += 2)
+    for (let c = 0; c < 3; c++) ch[c].push(g[(gy * gw + gx) * 3 + c]);
+  const col = ch.map(median), label = new Int32Array(n), stack = [];
+  let best = 0, bestSize = 0;
+  for (let s = 0, id = 0; s < n; s++) {
+    if (label[s] || far(g, s * 3, col)) continue;
+    let size = 0; label[s] = ++id; stack.push(s);
+    while (stack.length) {
+      const k = stack.pop(), x = k % gw; size++;
+      for (const j of [x > 0 ? k - 1 : -1, x < gw - 1 ? k + 1 : -1, k - gw, k + gw])
+        if (j >= 0 && j < n && !label[j] && !far(g, j * 3, col)) { label[j] = id; stack.push(j); }
+    }
+    if (size > bestSize) { bestSize = size; best = id; }
+  }
+  if (bestSize < n / 8) return null;
+  const cols = new Uint16Array(gw), rows = new Uint16Array(gh);
+  for (let k = 0; k < n; k++) if (label[k] === best) { cols[k % gw]++; rows[(k / gw) | 0]++; }
+  const span = (a) => { const m = Math.max(...a) / 2; let lo = 0, hi = a.length - 1; while (a[lo] < m) lo++; while (a[hi] < m) hi--; return [lo, hi + 1]; };
+  const [x0, x1] = span(cols), [y0, y1] = span(rows);
+  return { x0: x0 / gw, y0: y0 / gh, x1: x1 / gw, y1: y1 / gh };
+}
+
 // watcher(): spots a new thing put on the bench after the inventory, with no AI. It keeps a coarse picture of the
 // bench; each tick it looks for a patch that changed, is not one of the known parts, is not a hand (it does not reach the
 // frame edge) and is a real object rather than the bare spot a part was moved away from.
@@ -368,5 +396,5 @@ function motion({ calm = 18, busy = 3 } = {}) {
 }
 
 // Node (main process, tests) and a web worker (web/track-worker.js loads this file with importScripts) both use it.
-if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, motion, _internal: { measure, recover } };
-else if (typeof self !== 'undefined') self.bobPose = { refine, watcher, motion };
+if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, motion, surface, _internal: { measure, recover } };
+else if (typeof self !== 'undefined') self.bobPose = { refine, watcher, motion, surface };

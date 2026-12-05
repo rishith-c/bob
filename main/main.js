@@ -120,6 +120,8 @@ app.whenReady().then(async () => {
             if (more) seen = seen.map((p, i) => ({ ...p, ...more[i] }));
           }
           Object.assign(r.inventory, pose.refine(bmp, seen));
+          const mat = pose.surface(bmp);                                // the real mat's outline: the twin's mat takes its size and place
+          if (mat && r.inventory.scale) r.inventory.scale.surface = mat;
         }
       } catch (err) { console.warn('pose: could not measure the frame:', err.message); }
     }

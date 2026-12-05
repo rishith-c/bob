@@ -941,7 +941,8 @@ async function trackTick() {
       r = await window.bob.track({ data: new Uint8ClampedArray(r.data), width: r.width, height: r.height, seen: lastSeen });
     }
     if (r?.seen && stream) {
-      lastSeen = r.seen;
+      // A part lost for 2 s while another of the same kind is in plain view is that same part, moved: drop the stale copy.
+      lastSeen = r.seen.filter((p) => !(p.lost >= 30 && r.seen.some((q) => q !== p && q.id === p.id && q.measured)));
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
       if (r.fresh) spot(r.fresh);

@@ -131,3 +131,16 @@ test('motion reports once when hands leave the bench, not for a still bench or a
   for (let i = 0; i < 10; i++) hits += m.step(still);
   assert.strictEqual(hits, 1);
 });
+
+test('surface: the real mat is found as a rectangle, and a part or a hand on it does not move its edges', () => {
+  const W = 640, H = 360, data = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, on = x >= 64 && x < 512 && y >= 36 && y < 288;
+    const part = x >= 200 && x < 260 && y >= 150 && y < 190, hand = x >= 40 && x < 120 && y >= 100 && y < 140;
+    const c = hand ? [190, 140, 110] : part ? [20, 90, 40] : on ? [240, 240, 238] : [40, 42, 50];
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  const s = require('./pose').surface({ data, width: W, height: H });
+  assert.ok(Math.abs(s.x0 - 0.1) < 0.01 && Math.abs(s.x1 - 0.8) < 0.01 && Math.abs(s.y0 - 0.1) < 0.02 && Math.abs(s.y1 - 0.8) < 0.02, JSON.stringify(s));
+  assert.equal(require('./pose').surface({ data: Buffer.alloc(W * H * 4).map((_, k) => (k * 7919) % 251), width: W, height: H }), null);
+});
