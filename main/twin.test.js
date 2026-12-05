@@ -113,6 +113,18 @@ test('HF configuration errors report their HTTP status', () => withEnv({}, async
   await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /hf config 503/);
 }));
 
+test('HF rejects an upload response without a file path before starting generation', () => withEnv({}, async () => {
+  let calls = 0;
+  global.fetch = async url => {
+    calls++;
+    if (String(url).endsWith('/config')) return Response.json({ dependencies: [] });
+    if (String(url).endsWith('/upload')) return Response.json([]);
+    throw new Error('generation must not start');
+  };
+  await assert.rejects(twin.viaHF(IMAGE, 'test-token'), /upload returned no file path/);
+  assert.strictEqual(calls, 2);
+}));
+
 test('HF rejects an empty model download', () => withEnv({}, async () => {
   let queueReads = 0;
   global.fetch = async url => {

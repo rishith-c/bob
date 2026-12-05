@@ -84,6 +84,7 @@ async function viaHF(image, token, signal, opts = {}) {
   const up = await fetch(`${HF_SPACE}/gradio_api/upload`, { method: 'POST', headers, body: form, signal });
   if (!up.ok) throw new Error(`hf upload ${up.status}`);
   const [uploaded] = await up.json();
+  if (typeof uploaded !== 'string' || !uploaded.trim()) throw new Error('hf upload returned no file path');
   const session = crypto.randomBytes(6).toString('hex');
   const [pre] = await gradioQueue(fn('preprocess_image'), [{ path: uploaded, meta: { _type: 'gradio.FileData' } }], session, headers, signal);
   const out = await gradioQueue(fn('generate_and_extract_glb'), [
