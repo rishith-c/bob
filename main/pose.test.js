@@ -117,3 +117,17 @@ test('a part nobody touches reports exactly the same pose every tick', () => {
   seen = refine(frame(40), seen).seen;                                         // a real move still follows
   assert.ok(Math.abs(seen[0].x * 1280 - 740) < 4, `x ${seen[0].x * 1280}`);
 });
+
+test('motion reports once when hands leave the bench, not for a still bench or a flicker', () => {
+  const { motion } = require('./pose');
+  const m = motion({ calm: 5, busy: 3 });
+  const still = bench([[100, 100, 90, 60]]), hand = (x) => bench([[100, 100, 90, 60], [x, 200, 80, 160, 150]]);
+  let hits = 0;
+  for (let i = 0; i < 20; i++) hits += m.step(still);
+  assert.strictEqual(hits, 0);
+  for (let i = 0; i < 6; i++) hits += m.step(hand(300 + i * 20));     // an arm moving across
+  for (let i = 0; i < 4; i++) hits += m.step(still);
+  assert.strictEqual(hits, 0, 'not yet calm');
+  for (let i = 0; i < 10; i++) hits += m.step(still);
+  assert.strictEqual(hits, 1);
+});

@@ -4,10 +4,11 @@
 // In: { frame (VideoFrame, transferred), width, seen } or { reset: true }. Out: { seen, scale, fresh }, or, if
 // pose.js can't load, { data (RGBA ArrayBuffer), width, height } so the page can fall back to window.bob.track.
 // fresh: null, or { x, y, w, h } once something new has sat still on the bench (pose.js watcher).
+// settled: true once, when the picture goes still after movement (pose.js motion): time for Bob to check the step.
 try { importScripts('../main/pose.js'); } catch { /* fallback below */ }
-let full = null, watch = null;
+let full = null, watch = null, hands = null;
 self.onmessage = async ({ data: { frame, width, seen, reset } }) => {
-  if (reset) return watch?.reset();
+  if (reset) { hands?.reset(); return watch?.reset(); }
   try {
     const W = frame.displayWidth, H = frame.displayHeight, height = Math.round(width * H / W);
     const size = frame.allocationSize({ format: 'RGBA' });
@@ -24,6 +25,8 @@ self.onmessage = async ({ data: { frame, width, seen, reset } }) => {
     const r = self.bobPose.refine({ data, width, height }, seen) || {};
     watch ??= self.bobPose.watcher?.() || null;        // one watcher for the whole session
     const fresh = (r.seen && watch?.step({ data, width, height }, r.seen)) || null;
-    self.postMessage({ seen: r.seen, scale: r.scale, fresh });
+    hands ??= self.bobPose.motion?.() || null;         // settled: the maker's hands just left the bench
+    const settled = !!hands?.step({ data, width, height });
+    self.postMessage({ seen: r.seen, scale: r.scale, fresh, settled });
   } catch { frame?.close?.(); self.postMessage({}); }
 };

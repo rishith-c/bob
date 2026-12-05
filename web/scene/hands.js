@@ -595,5 +595,5 @@ export function createHands(scene, { skin = 0xc68a6c } = {}) {
     const h = [hands.right, hands.left].find((x) => x && x.root.visible); if (!h) return [];
     return Array.from({ length: NF }, (_, i) => feature(i, h.oP, h.oQ, new THREE.Vector3()).applyMatrix4(h.armToRoot).applyMatrix4(h.root.matrixWorld));
   }
-  return { ready, show: () => setEnabled(true), hide: () => setEnabled(false), update, dispose, play, _features, _dbg: { pinchPose, spanPose, ikP, ikQ, feature, padNormal, hands } };
+  return { ready, show: () => setEnabled(true), hide: () => setEnabled(false), update, dispose, play, _features };
 }

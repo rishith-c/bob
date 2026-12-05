@@ -945,10 +945,25 @@ async function trackTick() {
       if (r.scale !== undefined && !trackScale) trackScale = r.scale;   // the camera is fixed: the inventory's scale holds
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
       if (r.fresh) spot(r.fresh);
+      if (r.settled) autoCheck();
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
 }
 function trackReset() { trackWorker?.postMessage({ reset: true }); }
+// Hands-free checking: when the maker's hands leave the bench during a build step, Bob looks by himself. If the
+// step is plainly done he says what he saw and moves on; if not he keeps quiet (pressing Next still asks out loud).
+let autoBusy = false;
+async function autoCheck() {
+  const step = steps[i];
+  if (phase !== 'build' || !step || step.id === 'power' || sampleBuild || paused || thinking || lookBusy || checkingNext || autoBusy || bobTalking) return;
+  autoBusy = true;
+  try {
+    const r = await lookAtWorkbench();
+    if (phase !== 'build' || steps[i] !== step || paused || thinking || !r || r.simulated || !r.confident || r.ask) return;
+    window.bobMascot?.react?.('nod');
+    await talk(`(Bob's eyes checked this step through the camera by themselves and saw: ${r.seen}) That step is done, next step.`, true);
+  } catch { /* the maker can still press Next */ } finally { autoBusy = false; }
+}
 // Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
 let spotBusy = false, benchNotes = [];
 async function spot(box) {

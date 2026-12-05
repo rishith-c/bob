@@ -347,6 +347,26 @@ function watcher({ still = 12 } = {}) {
   return { step, reset() { ref = null; pending = null; flood = 0; } };
 }
 
+// motion(): tells when the maker's hands have left the bench. step(bmp) -> true once, when the picture has been
+// still for `calm` ticks after at least `busy` ticks of movement; otherwise false.
+function motion({ calm = 18, busy = 3 } = {}) {
+  let last = null, moving = 0, quiet = 0;
+  return {
+    step(bmp) {
+      if (!bmp || !bmp.data || !bmp.width || !bmp.height) return false;
+      const { g } = coarse(bmp), n = g.length / 3;
+      let changed = 0;
+      if (last && last.length === g.length) for (let c = 0; c < n; c++) if (far(g, c * 3, [last[c * 3], last[c * 3 + 1], last[c * 3 + 2]])) changed++;
+      last = g;
+      if (changed > 0.003 * n) { moving++; quiet = 0; return false; }
+      if (moving >= busy && ++quiet >= calm) { moving = 0; quiet = 0; return true; }
+      if (moving < busy && ++quiet >= calm) moving = 0;            // a flicker, not a hand
+      return false;
+    },
+    reset() { last = null; moving = 0; quiet = 0; },
+  };
+}
+
 // Node (main process, tests) and a web worker (web/track-worker.js loads this file with importScripts) both use it.
-if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, _internal: { measure, recover } };
-else if (typeof self !== 'undefined') self.bobPose = { refine, watcher };
+if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, motion, _internal: { measure, recover } };
+else if (typeof self !== 'undefined') self.bobPose = { refine, watcher, motion };
