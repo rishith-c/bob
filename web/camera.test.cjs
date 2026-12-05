@@ -9,6 +9,8 @@ const steps = require('../demo/steps.json');
 
 async function page(options = {}) {
   const elements = new Map();
+  const canvases = [];
+  const events = [];
   const element = () => ({
     textContent: '', value: '', disabled: false, readyState: 2, videoWidth: 1920, videoHeight: 1080,
     style: {}, attributes: {}, listeners: {},
@@ -25,15 +27,20 @@ async function page(options = {}) {
     getUserMedia: async () => stream, ...options.devices };
   const context = vm.createContext({
     setTimeout: options.setTimeout,
+    CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     document: {
       body: element(),
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
-      createElement: tag => tag === 'canvas'
-        ? { getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,/9j/2Q==' }
-        : element(),
+      createElement: tag => {
+        if (tag !== 'canvas') return element();
+        const canvas = { getContext: () => ({ drawImage() {} }),
+          toDataURL: (mime, quality) => options.encodeJpeg ? options.encodeJpeg(quality) : 'data:image/jpeg;base64,/9j/2Q==' };
+        canvases.push(canvas);
+        return canvas;
+      },
     },
     navigator: { mediaDevices: devices }, localStorage: options.storage || {},
-    window: { addEventListener() {}, bob: {
+    window: { addEventListener() {}, dispatchEvent(event) { events.push(event); return true; }, bob: {
       status: async () => ({ vision: false, voice: false }), steps: async () => steps,
       speak: options.speak || (async () => ({ audio: null, simulated: true })),
       look: options.look || (async () => ({ seen: 'Demo mode: sample bracket.', ask: 'Can you show the holes?', simulated: true })),
@@ -41,7 +48,7 @@ async function page(options = {}) {
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
   elements.get('look').textContent = 'Look';
-  return { run: code => vm.runInContext(code, context), track, stream, devices, elements };
+  return { run: code => vm.runInContext(code, context), track, stream, devices, elements, canvases, events };
 }
 
 test('media errors leave controls usable and demo guidance available', async () => {
@@ -190,4 +197,127 @@ test('a removed saved camera does not prevent selecting the external webcam', as
   await app.run('toggleCamera()');
   assert.deepEqual(picked, ['laptop', 'brio']);
   assert.equal(app.elements.get('cam-pick').value, 'brio');
+});
+
+test('sample bench is explicitly labeled, leaves the camera off, and can expand', async () => {
+  const app = await page();
+  app.elements.get('vision-demo').click();
+  assert.equal(app.run('stream'), null);
+  assert.equal(app.run('frame()'), null);
+  assert.equal(app.elements.get('live').dataset.visionSource, 'sample');
+  assert.equal(app.elements.get('vision-sample').hidden, false);
+  assert.equal(app.elements.get('vision-source').attributes['aria-label'], 'Sample bench, camera off');
+  app.run('plan = {parts:["raspberry-pi-5"]}; showSampleBench()');
+  assert.match(app.elements.get('vision-sample').src, /overhead-sample-pi\.jpg$/);
+  app.elements.get('vision-expand').click();
+  assert.equal(app.elements.get('vision-expand').attributes['aria-expanded'], 'true');
+  await app.run('toggleCamera()');
+  assert.equal(app.elements.get('live').dataset.visionSource, 'live');
+  assert.equal(app.elements.get('vision-sample').hidden, true);
+});
+
+test('Brio capture requests 4K and keeps a bounded 2560-pixel frame for zoom', async () => {
+  const app = await page();
+  let constraints;
+  app.devices.getUserMedia = async req => { constraints = req; return app.stream; };
+  app.elements.get('camera').videoWidth = 3840;
+  app.elements.get('camera').videoHeight = 2160;
+  await app.run('toggleCamera()');
+  app.run('frame()');
+  assert.equal(constraints.video.width.ideal, 3840);
+  assert.deepEqual([app.canvases.at(-1).width, app.canvases.at(-1).height], [2560, 1440]);
+});
+
+test('oversized frames reduce JPEG quality and never cross the vision upload limit', async () => {
+  const qualities = [];
+  const app = await page({ encodeJpeg: quality => {
+    qualities.push(quality);
+    return 'data:image/jpeg;base64,' + (quality > 0.5 ? 'A'.repeat(6 * 1024 * 1024) : '/9j/2Q==');
+  } });
+  await app.run('toggleCamera()');
+  assert.equal(app.run('frame()'), '/9j/2Q==');
+  assert.deepEqual(qualities, [0.85, 0.7, 0.5]);
+});
+
+test('uncertain automatic check holds the step and a second Next explicitly overrides', async () => {
+  let calls = 0;
+  const app = await page({ look: async () => { calls++; return { seen: 'The bracket is obscured.',
+    confident: false, ask: 'Can you show the holes?', simulated: false }; } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 2');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 2);
+  assert.match(app.elements.get('seen').textContent, /show the holes/);
+  assert.equal(app.elements.get('next').textContent, 'Continue anyway');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 3);
+  assert.equal(calls, 1);
+  assert.equal(app.elements.get('next').textContent, 'Next');
+});
+
+test('clear visual check advances only after maker Next, while skip bypasses the request', async () => {
+  for (const skip of [false, true]) {
+    let calls = 0;
+    const app = await page({ look: async () => { calls++; return {
+      seen: 'Both holes face up.', confident: true, ask: '', simulated: false }; } });
+    await app.run('toggleCamera()');
+    app.run('setPhase("build"); i = 2');
+    assert.equal(app.run('i'), 2);
+    await app.run(skip ? 'nextStep({skip:true})' : 'nextStep()');
+    assert.equal(app.run('i'), 3);
+    assert.equal(calls, skip ? 0 : 1);
+  }
+});
+
+test('pause and camera changes during an automatic check never advance the step', async () => {
+  for (const action of ['$("pause").click()', 'stopCamera()']) {
+    let finish;
+    const app = await page({ look: () => new Promise(resolve => { finish = resolve; }) });
+    await app.run('toggleCamera()');
+    app.run('setPhase("build"); i = 2');
+    const pending = app.run('nextStep()');
+    assert.equal(app.elements.get('next').disabled, true);
+    app.run(action);
+    finish({ seen: 'Old frame', confident: true, ask: '', simulated: false });
+    await pending;
+    assert.equal(app.run('i'), 2);
+  }
+});
+
+test('power isolation always relies on the maker and does not start a camera check', async () => {
+  let calls = 0;
+  const app = await page({ look: async () => { calls++; } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 0');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 1);
+  assert.equal(calls, 0);
+});
+
+test('valid observations hand the focus box to the UI without exposing the frame', async () => {
+  const zoom = { x: 0.2, y: 0.3, w: 0.25, h: 0.2 };
+  const app = await page({ look: async () => ({ seen: 'Bracket.', confident: false,
+    ask: 'Can you show the holes?', simulated: false, zoom }) });
+  await app.run('toggleCamera()');
+  await app.run('lookAtWorkbench()');
+  const event = app.events.find(e => e.type === 'bob:vision-result');
+  assert.deepEqual(event.detail.zoom, zoom);
+  assert.equal(event.detail.source, 'camera');
+  assert.equal(event.detail.stepId, steps[0].id);
+  assert.equal(event.detail.image, undefined);
+});
+
+test('a fresh manual Look clears an old override so the next step is checked again', async () => {
+  let calls = 0;
+  const app = await page({ look: async () => { calls++; return { seen: 'Bracket partly visible.',
+    confident: false, ask: 'Can you turn it?', simulated: false }; } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 2');
+  await app.run('nextStep()');
+  assert.equal(app.elements.get('next').textContent, 'Continue anyway');
+  await app.run('lookAtWorkbench()');
+  assert.equal(app.elements.get('next').textContent, 'Next');
+  await app.run('nextStep()');
+  assert.equal(app.run('i'), 2);
+  assert.equal(calls, 3);
 });

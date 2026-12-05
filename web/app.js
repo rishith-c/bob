@@ -142,19 +142,71 @@ function stopSpeaking() {
 // ---- Camera lane (Aarav). Frames stay local until Bob is asked to look -------------------------------------
 let cameraBusy = false, cameraRevision = 0, lookBusy = false, lookRevision = 0, voiceSimulated = true;
 let cameraIssue = null, cameraCount = null;          // UI: why the camera is off, and how many exist
+let sampleBench = false, expandedBench = false, checkingNext = false, stepOverride = null;
 const cameraNotice = 'Keep the whole part in view. Bob sends a snapshot when you ask to check your bench.';
 $('camera').style.objectFit = 'contain';             // preview the whole frame that vision receives
 $('live').title = cameraNotice;
+function fitWorkbenchPreview() {
+  const guide = $('guide').getBoundingClientRect?.();
+  if (guide) $('live').style.setProperty('--vision-room', Math.max(80, guide.top - 84) + 'px');
+}
+if (typeof ResizeObserver === 'function') new ResizeObserver(fitWorkbenchPreview).observe($('guide'));
+window.addEventListener('resize', fitWorkbenchPreview);
+function renderCameraPreview() {
+  fitWorkbenchPreview();
+  const interrupted = stream?.getVideoTracks().some(t => t.muted);
+  const source = stream ? 'live' : sampleBench ? 'sample' : 'off';
+  data($('live'), 'visionSource', source);
+  data($('live'), 'visionExpanded', String(expandedBench));
+  $('vision-sample').hidden = source !== 'sample';
+  $('vision-source').textContent = source === 'sample' ? 'Sample bench'
+    : interrupted ? 'Camera interrupted' : source === 'live' ? 'Live workbench' : 'Camera off';
+  $('vision-source').setAttribute('aria-label', source === 'sample' ? 'Sample bench, camera off' : $('vision-source').textContent);
+  $('vision-source').title = source === 'sample' ? 'Bundled sample photo. Your camera is off.' : cameraNotice;
+  $('vision-empty').inert = source !== 'off';
+  $('vision-empty').setAttribute('aria-hidden', String(source !== 'off'));
+  $('vision-live').hidden = source !== 'sample';
+  $('vision-live').disabled = cameraBusy;
+  $('vision-expand').setAttribute('aria-expanded', String(expandedBench));
+  $('vision-expand').setAttribute('aria-label', expandedBench ? 'Collapse workbench' : 'Expand workbench');
+  $('vision-expand').title = expandedBench ? 'Collapse workbench (Esc)' : 'Expand workbench';
+  const label = $('vision-expand').querySelector?.('.vision-expand-label');
+  if (label) label.textContent = expandedBench ? 'Collapse' : 'Expand';
+}
+function showSampleBench() {
+  if (stream) stopCamera();
+  sampleBench = true;
+  $('vision-sample').src = sampleBenchPath();
+  cameraRevision++;
+  $('camera-status').textContent = 'Sample workbench. Your camera is off.';
+  render();
+}
+$('vision-demo').onclick = showSampleBench;
+$('vision-live').onclick = () => { if (!stream) return toggleCamera(); };
+$('vision-expand').onclick = () => { expandedBench = !expandedBench; renderCameraPreview(); };
+document.addEventListener?.('keydown', e => {
+  if (e.key === 'Escape' && expandedBench) {
+    expandedBench = false;
+    renderCameraPreview();
+    $('vision-expand').focus?.();
+  }
+});
 function frame() {
   const v = $('camera');
   if (!stream || !stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted) ||
       v.readyState < 2 || !v.videoWidth || !v.videoHeight) return null;
   const c = document.createElement('canvas');
-  const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+  const scale = Math.min(1, 2560 / Math.max(v.videoWidth, v.videoHeight));
   c.width = Math.max(1, Math.round(v.videoWidth * scale));
   c.height = Math.max(1, Math.round(v.videoHeight * scale));
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  // Keep detail for the close-up pass, while respecting the 4 MiB vision boundary.
+  let image;
+  for (const quality of [0.85, 0.7, 0.5]) {
+    image = c.toDataURL('image/jpeg', quality).split(',')[1];
+    if (image.length <= Math.floor(4 * 1024 * 1024 / 3) * 4) return image;
+  }
+  return null;
 }
 
 function stopCamera(message = 'Camera off. ' + cameraNotice) {
@@ -176,9 +228,10 @@ async function startCamera() {
   try {
     const id = $('cam-pick').value;
     acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-      ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 1280 }, height: { ideal: 720 },
+      ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 3840 }, height: { ideal: 2160 },
     } });
     stream = acquired;
+    sampleBench = false;
     cameraIssue = null;
     cameraRevision++;
     $('camera').srcObject = stream;
@@ -215,13 +268,15 @@ async function toggleCamera() {
 
 async function lookAtWorkbench() {
   if (paused || thinking || lookBusy || !steps[i]) return;
+  if (!checkingNext) stepOverride = null;
   lookBusy = true;
   const step = steps[i], revision = cameraRevision, request = lookRevision, currentPhase = phase;
   const button = $('look'), buttonText = button.textContent;
   $('look').disabled = true;
   button.textContent = 'Checking…';
   button.setAttribute('aria-busy', 'true');
-  $('seen').textContent = 'Looking…';
+  $('seen').textContent = checkingNext ? 'Let me take a closer look.' : 'Looking…';
+  render();
   try {
     const image = frame();
     if (stream && !image) {
@@ -238,6 +293,10 @@ async function lookAtWorkbench() {
       return;
     }
     $('seen').textContent = [r.seen, r.ask].filter(Boolean).join(' ');
+    // Renderer-only handoff: UI/twin can present the focus box without another API call.
+    if (typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('bob:vision-result', {
+      detail: { ...r, stepId: step.id, source: image ? 'camera' : 'demo' },
+    }));
     $('mode').textContent = r.simulated ? 'Demo mode: simulated vision'
       : voiceSimulated ? 'Demo mode: simulated voice; vision ready' : 'Vision ready';
     return r;
@@ -469,6 +528,7 @@ function cameraState() {
 const unusual = (s) => s === 'denied' || s === 'none' || s === 'busy' || s === 'starting';
 
 function render() {
+  renderCameraPreview();
   const cam = cameraState();
   setControl('cam-toggle', cam, { on: 'Camera on', off: 'Camera off', starting: 'Starting camera', denied: 'Camera denied', none: 'No camera', busy: 'Camera busy' }[cam], unusual(cam));
   data($('live'), 'cam', cam);
@@ -485,7 +545,12 @@ function render() {
   label($('pause'), paused ? 'Paused' : '');
   cls($('guide'), 'paused', paused);
   for (const id of ['repeat', 'look', 'next', 'primary-action']) $(id).disabled = paused || thinking;
-  if (lookBusy) $('look').disabled = true;
+  if (lookBusy) $('look').disabled = $('next').disabled = true;
+  $('next').textContent = checkingNext ? 'Checking…'
+    : stepOverride && stepOverride.step === steps[i] && stepOverride.revision === cameraRevision ? 'Continue anyway' : 'Next';
+  $('next').title = $('next').textContent === 'Continue anyway' ? 'Continue without visual confirmation'
+    : stream && steps[i]?.id !== 'power' ? 'Check this step, then continue' : 'Confirm this step and continue';
+  $('next').setAttribute('aria-label', checkingNext ? 'Checking the current step' : $('next').title);
   $('primary-action').textContent = { plan: plan ? 'Help me build it' : 'Build a robot chassis', layout: 'Check my parts', inventory: 'Start building', done: 'Start over' }[phase] || '';
   if (steps.length) {
     $('progress-text').textContent = `${i + 1} of ${steps.length}`;
@@ -497,6 +562,10 @@ function render() {
 // The brain (window.bob.ask) drives it. Without bob.ask, or if it fails, a scripted demo from demo/steps.json runs.
 let phase = 'plan', plan = null, thinking = false, demoSteps = [];
 const SAMPLE = '../demo/assets/overhead-sample.jpg';
+function sampleBenchPath() {
+  return plan?.parts?.some(p => /raspberry|pi[- ]?5/i.test(String(p?.id || p)))
+    ? '../demo/assets/overhead-sample-pi.jpg' : SAMPLE;
+}
 const DEMO_SEEN = [                                    // matches demo/assets/overhead-sample.jpg and the scene's part ids
   ['chassis-plate', 'Chassis plate', 0.23, 0.5], ['tt-motor', 'Motor', 0.53, 0.12], ['tt-motor', 'Motor', 0.53, 0.31],
   ['motor-bracket', 'Motor bracket', 0.49, 0.51], ['motor-bracket', 'Motor bracket', 0.62, 0.51],
@@ -517,7 +586,7 @@ function sampleFrame() {
       try { done(c.toDataURL('image/jpeg', 0.8).split(',')[1]); } catch { done(null); }
     };
     img.onerror = () => done(null);
-    img.src = SAMPLE;
+    img.src = sampleBenchPath();
   });
 }
 
@@ -574,9 +643,16 @@ async function runInventory() {
   render();
   setBobState('looking');
   let image = frame();
+  if (stream && !image) {
+    thinking = false;
+    $('seen').textContent = 'Wait for the camera preview to resume, or choose the sample bench.';
+    settleBob();
+    render();
+    return;
+  }
   const sample = !image;
-  if (sample) image = await sampleFrame();
-  window.bobTwin?.showCapture(sample ? SAMPLE : 'data:image/jpeg;base64,' + image);
+  if (sample) { showSampleBench(); image = await sampleFrame(); }
+  window.bobTwin?.showCapture(sample ? sampleBenchPath() : 'data:image/jpeg;base64,' + image);
   $('seen').textContent = sample ? 'No camera frame, so Bob is looking at the sample bench photo.' : 'Looking at your bench…';
   const [r] = await Promise.all([brain({ image }), wait(700)]);
   thinking = false;
@@ -608,6 +684,7 @@ async function apply(r, fromImage = false) {
 
 function showStep(line) {
   if (!steps[i]) return;
+  stepOverride = null;
   render();
   $('seen').textContent = '';
   window.bobTwin?.playStep(steps[i]);
@@ -616,9 +693,40 @@ function showStep(line) {
   cls($('bob'), 'unsure', false);
   voice(line || steps[i].say);
 }
-function nextStep() {
-  if (paused || phase !== 'build') return;
-  if (window.bob.ask) return talk('Done with this step.');   // the brain checks it and shortens the next hint
+async function nextStep({ skip = false } = {}) {
+  if (paused || thinking || lookBusy || checkingNext || phase !== 'build' || !steps[i]) return;
+  const step = steps[i], revision = cameraRevision, request = lookRevision;
+  const override = stepOverride?.step === step && stepOverride.revision === revision;
+  // Pressing Next is the maker's confirmation; the camera can never check power isolation.
+  if (!skip && !override && step.id !== 'power' && stream) {
+    checkingNext = true;
+    stopSpeaking();
+    setBobState('looking');
+    voice('Let me take a closer look.');
+    speechDone.then(() => { if (checkingNext && !paused && steps[i] === step) setBobState('looking'); });
+    try {
+      const r = await lookAtWorkbench();
+      if (paused || thinking || phase !== 'build' || steps[i] !== step || revision !== cameraRevision || request !== lookRevision) return;
+      if (!r || r.simulated || !r.confident || r.ask) {
+        stepOverride = { step, revision };
+        const ask = r?.ask || 'I cannot confirm this view. Adjust the part and press Look, or choose Continue anyway.';
+        $('seen').textContent = [r?.seen, ask].filter(Boolean).join(' ');
+        setBobState('unsure');
+        voice(ask);
+        return;
+      }
+    } finally {
+      checkingNext = false;
+      render();
+    }
+  }
+  stepOverride = null;
+  return advanceStep(skip || override);
+}
+function advanceStep(local = false) {
+  // An explicit override follows the known plan immediately; it must not ask the
+  // same model to confirm the maker's override again.
+  if (!local && window.bob.ask) return talk('Done with this step.');   // the brain shortens the next hint
   if (i < steps.length - 1) { i++; return showStep(); }
   setPhase('done');
   say('That is the whole chassis. Check every screw yourself before you connect the battery.');
@@ -669,6 +777,7 @@ $('pause').onclick = () => {
 
 // Typed input works without the mic or the sound. In the build, the quick commands run locally.
 const commands = [
+  [/^(skip|continue anyway)\b/, () => nextStep({ skip: true })],
   [/^(repeat|again|say (that|it) again)\b/, () => $('repeat').click()],
   [/^(next|next step|done)\b/, () => nextStep()],
   [/^(look|look at (this|it)|check|what do you see)\b/, () => look()],
