@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { refine } = require('./pose');
+const { refine, watcher } = require('./pose');
 
 // A white desk with one dark board (rotated rectangle) and a thin wire loop hanging off it.
 function scene({ W = 1280, H = 720, cx, cy, long, short, deg }) {
@@ -39,4 +39,38 @@ test('leaves a part alone when nothing is there', () => {
   const bmp = { data: Buffer.alloc(640 * 360 * 4, 240), width: 640, height: 360 };
   const part = { id: 'tt-motor', x: 0.5, y: 0.5, angle: 20 };
   assert.deepStrictEqual(refine(bmp, [part]).seen[0], part);
+});
+
+// Bench frames for the watcher: a grey mat, known parts and extras as axis-aligned boxes [x, y, w, h, shade].
+function bench(boxes = [], W = 640, H = 360) {
+  const data = Buffer.alloc(W * H * 4, 200);
+  for (const [bx, by, bw, bh, shade = 40] of boxes)
+    for (let y = by; y < by + bh; y++) for (let x = bx; x < bx + bw; x++) { const i = (y * W + x) * 4; data[i] = shade; data[i + 1] = shade + 30; data[i + 2] = shade; }
+  return { data, width: W, height: H };
+}
+const run = (w, bmp, seen, ticks) => { let hit = null; for (let i = 0; i < ticks; i++) hit = w.step(bmp, seen) || hit; return hit; };
+
+test('watcher reports a new thing once, after it has sat still', () => {
+  const pi = [100, 100, 90, 60], seen = [{ id: 'raspberry-pi-4', x: 145 / 640, y: 130 / 360, w: 90 / 640, h: 60 / 640 }];
+  const w = watcher({ still: 5 });
+  assert.strictEqual(run(w, bench([pi]), seen, 8), null);                       // nothing new
+  const added = bench([pi, [400, 200, 60, 40]]);
+  assert.strictEqual(run(w, added, seen, 4), null);                            // not still for long enough yet
+  const hit = w.step(added, seen);
+  assert.ok(hit, 'reported on the fifth still tick');
+  assert.ok(Math.abs(hit.x * 640 - 430) < 6 && Math.abs(hit.y * 360 - 220) < 6, `at ${hit.x * 640}, ${hit.y * 360}`);
+  assert.ok(Math.abs(hit.w * 640 - 60) < 10 && Math.abs(hit.h * 640 - 40) < 10, `size ${hit.w * 640} x ${hit.h * 640}`);
+  assert.strictEqual(run(w, added, seen, 20), null);                           // only once
+});
+
+test('watcher ignores a hand, a known part that moved, and the bare spot it left', () => {
+  const seenAt = (x, y) => [{ id: 'raspberry-pi-4', x: (x + 45) / 640, y: (y + 30) / 360, w: 90 / 640, h: 60 / 640 }];
+  const w = watcher({ still: 5 });
+  w.step(bench([[100, 100, 90, 60]]), seenAt(100, 100));
+  // An arm reaching in from the bottom edge, holding something.
+  assert.strictEqual(run(w, bench([[100, 100, 90, 60], [380, 180, 80, 180, 150]]), seenAt(100, 100), 12), null);
+  // The tracked board slid 200 px to the right: its new place is known, its old place is bare bench.
+  assert.strictEqual(run(w, bench([[300, 100, 90, 60]]), seenAt(300, 100), 12), null);
+  // After all that a real new part still gets through.
+  assert.ok(run(w, bench([[300, 100, 90, 60], [100, 240, 50, 50]]), seenAt(300, 100), 6));
 });

@@ -74,6 +74,10 @@ The flow:
    the two holes face up." Step one is always to unplug the battery and set it aside. When they say a step is done
    or show a frame, check it, then send action "next_step" and say the next step (shorter as they improve).
    After the last step, phase "done".
+5. done: when the maker says the build is finished and asks for the recap, answer for the WHOLE build whatever step
+   you last spoke about: phase "done", and in three short spoken sentences say what they built, the two ideas they
+   now understand that they did not at the start (name them plainly, like why grounds are shared or what the signal
+   wire carries; only ideas that really came up), and one thing to try next on their own. No step numbers.
 Use "pause" when they want a break.
 
 Known part ids: ${libraryParts().join(', ')}. Use these ids when a part matches (mg996r is the common black
@@ -550,6 +554,45 @@ part's long axis points towards its front end (boards: the USB end; servo: the e
   return p;
 }
 
+// spot(crop) -> { id, label, face, angle, say } for a thing the tracker saw appear on the bench mid-session, or null
+// when it is not a part (a hand, a tool, a shadow) or Claude Code can't answer. Runs in Bob's own session, so he
+// knows the part is on the bench from then on. crop = { image, mm?: [long, short] }.
+function spot(crop) {
+  const run = async () => {
+    const jpeg = cleanImage(crop && crop.image);
+    if (!session || process.env.BOB_BRAIN === 'sim' || !jpeg) return null;
+    const mm = Array.isArray(crop.mm) ? ` Its outline seen from above measures about ${crop.mm[0]} x ${crop.mm[1]} mm.` : '';
+    try {
+      const t0 = Date.now();
+      const res = await session.send([
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg } },
+        { type: 'text', text: `[not spoken] The overhead camera just saw something new appear on the bench. This is a full-resolution
+close-up of that spot, cropped upright from the frame.${mm} If it is a build part, name it. Reply with only this JSON object:
+{"id": part id from your list (or your own kebab-case id if it is not on the list), "label": string,
+"face": "top"|"bottom"|"side"|"end" (which face points at the camera),
+"angle": degrees clockwise from the top of the close-up that its long axis points towards its front end,
+"say": one short friendly spoken sentence to the maker noticing it (and, if it changes the build, how)}
+If it is a hand, a tool, a cable end, packaging, a shadow or nothing you can name, reply {"id": null}.` },
+      ]);
+      const o = extractJson(res.text);
+      const id = o && str(o.id, 80);
+      console.log(`brain: new thing on the bench -> ${id || 'not a part'}, ${Date.now() - t0} ms`);
+      if (!id) return null;
+      return {
+        id, label: str(o.label, 80) || id, face: FACES.includes(o.face) ? o.face : 'top',
+        angle: typeof o.angle === 'number' && Number.isFinite(o.angle) ? Math.max(-360, Math.min(360, o.angle)) : 0,
+        say: spoken(str(o.say, 300) || ''),
+      };
+    } catch (err) {
+      console.warn(`brain: could not look at the new thing (${err.message})`);
+      return null;
+    }
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
+}
+
 const available = () => process.env.BOB_BRAIN !== 'sim' && !!findClaude();
 
 // Start Claude Code ahead of the first turn so the user doesn't wait for CLI startup.
@@ -574,4 +617,4 @@ function reset() {
   Object.assign(sim, { phase: 'plan', turns: 0, step: -1 });
 }
 
-module.exports = { ask, look, detail, available, reset, warm, _internal: { zoomBox, normalizeReply, extractJson, earlySay, findClaude, systemPrompt, subscriptionEnv } };
+module.exports = { ask, look, detail, spot, available, reset, warm, _internal: { zoomBox, normalizeReply, extractJson, earlySay, findClaude, systemPrompt, subscriptionEnv } };

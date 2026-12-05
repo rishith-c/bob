@@ -829,7 +829,7 @@ function setPhase(p) {
   if (p === 'plan') sampleBuild = false;
   data(document.body, 'phase', p);
   window.bobTwin?.setPhase(p);
-  if (p === 'done') { window.bobMascot?.celebrate?.(); recap(); } else { recapFor++; $('recap').hidden = true; }
+  if (p === 'done') { window.bobMascot?.celebrate?.(); $('seen').textContent = ''; recap(); } else { recapFor++; $('recap').hidden = true; }
   render();
 }
 // At the end Bob gives a short recap: what the maker got right alone, and what to try alone next time.
@@ -839,7 +839,7 @@ async function recap() {
   el.hidden = true;
   if (sampleBuild || !window.bob.ask) return;
   try {
-    const r = await window.bob.ask({ text: 'give the recap' });
+    const r = await window.bob.ask({ text: 'The build is finished. Give the recap: in two short sentences, what I got right on my own, and one thing to try on my own next time.' });
     if (id !== recapFor || phase !== 'done' || !r?.say || r.simulated) return;
     el.textContent = r.say;
     el.hidden = false;
@@ -868,6 +868,7 @@ function scripted({ text, image }) {
 async function brain(req) {
   if (sampleBuild) return scripted(req);             // an explicit demo never waits for a model login
   if (window.bob.ask) {
+    if (benchNotes.length && req.text) { req = { ...req, text: `${benchNotes.join(' ')} ${req.text}` }; benchNotes = []; }
     try { const r = await window.bob.ask(req); if (r && typeof r.say === 'string') return r; } catch { /* fall back to the script */ }
   }
   return scripted(req);
@@ -920,16 +921,13 @@ async function runInventory() {
 // Live tracking: once inventory has run and the camera is live, about 8 times a second the frame goes to
 // bob.track (exact x, y, angle; no AI) and the twin follows the real parts. A tick is skipped while the last call
 // is still out, nothing runs while the window is hidden, and it idles whenever the camera is off.
-let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackCanvas = null;
-function grab(v, width, height, seen) {                // poses refined in track-worker.js (main/pose.js), off the main thread
+let lastSeen = null, trackScale, trackBusy = false, trackWorker = null, trackStream = null;
+function grab(v, width, seen) {                       // poses refined in track-worker.js (main/pose.js), off the main thread
   trackWorker ??= new Worker('track-worker.js');
-  if (trackCanvas?.width !== width || trackCanvas.height !== height) trackCanvas = new OffscreenCanvas(width, height);
-  const x = trackCanvas.getContext('2d');              // GPU-backed: drawImage + read is ~3 ms at 1280 wide
-  x.drawImage(v, 0, 0, width, height);
-  const data = x.getImageData(0, 0, width, height).data.buffer;
+  const frame = new VideoFrame(v, { timestamp: 0 });  // wraps the current picture: no pixel read on the page
   return new Promise((done) => {
     trackWorker.onmessage = (e) => done(e.data);
-    trackWorker.postMessage({ data, width, height, seen }, [data]);
+    trackWorker.postMessage({ frame, width, seen }, [frame]);
   });
 }
 async function trackTick() {
@@ -937,8 +935,8 @@ async function trackTick() {
   if (trackBusy || !lastSeen || !stream || document.hidden || !v.videoWidth) return;
   trackBusy = true;
   try {
-    const w = 1280, h = Math.round(1280 * v.videoHeight / v.videoWidth);
-    let r = await grab(v, w, h, lastSeen);
+    if (trackStream !== stream) { trackStream = stream; trackReset(); }   // the camera restarted
+    let r = await grab(v, 1280, lastSeen);
     if (r?.data && window.bob.track) {               // pose.js didn't load in the worker: measure in main over IPC
       r = await window.bob.track({ data: new Uint8ClampedArray(r.data), width: r.width, height: r.height, seen: lastSeen });
     }
@@ -946,8 +944,38 @@ async function trackTick() {
       lastSeen = r.seen;
       if (r.scale !== undefined) trackScale = r.scale;
       window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
+      if (r.fresh) spot(r.fresh);
     }
   } catch { /* the next tick tries again */ } finally { trackBusy = false; }
+}
+function trackReset() { trackWorker?.postMessage({ reset: true }); }
+// Something new sat still on the bench: one Claude close-up says what it is, and it appears in the twin.
+let spotBusy = false, benchNotes = [];
+async function spot(box) {
+  if (spotBusy || !window.bob.spot || !lastSeen) return;   // one at a time; a fresh box during a spot is dropped
+  const image = frame();
+  if (!image) return;
+  spotBusy = true;
+  try {
+    const r = await window.bob.spot({ image, box });
+    const p = r?.part;
+    if (!p || !lastSeen || !stream) return;            // a hand, a tool or a shadow
+    const lost = lastSeen.findIndex((s) => s.id === p.id && !s.measured);   // moved faster than the tracker
+    if (lost >= 0) lastSeen = lastSeen.map((s, k) => (k === lost ? { ...s, ...p, key: s.key } : s));
+    else {
+      const taken = new Set(lastSeen.map((s) => s.key || s.id));
+      let key = p.id;
+      for (let n = 2; taken.has(key); n++) key = `${p.id}#${n}`;
+      lastSeen = [...lastSeen, { ...p, key }];
+    }
+    window.bobTwin?.placeParts(lastSeen, { live: true, scale: trackScale });
+    benchNotes.push(`(Bob's eyes: the maker added ${p.label || p.id} to the bench.)`);
+    if (r.say) {
+      caption(r.say);
+      if (phase === 'build' && steps[i]) $('seen').textContent = steps[i].say;   // the step stays readable below
+      if (!bobTalking && !thinking) speak(r.say);
+    }
+  } catch { /* the next fresh box tries again */ } finally { spotBusy = false; }
 }
 if (typeof setInterval === 'function') setInterval(trackTick, 1000 / 15);
 window.bobDebug = { get seen() { return lastSeen; }, get scale() { return trackScale; } }; // read by tools/twincheck.py
@@ -960,6 +988,7 @@ async function apply(r, fromImage = false) {
   if (r.inventory) {
     lastSeen = r.inventory.seen || [];                   // w, h, face, measured pass through untouched
     trackScale = r.inventory.scale;
+    trackReset();                                        // a fresh inventory: the watcher starts over
     window.bobTwin?.placeParts(lastSeen, trackScale === undefined ? undefined : { scale: trackScale });
     const missing = r.inventory.missing || [];
     window.bobMascot?.react?.(missing.length ? 'shake' : 'nod');

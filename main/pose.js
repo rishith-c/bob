@@ -4,8 +4,8 @@
 //
 // refine({ data, width, height }, seen) -> { seen, scale? }
 //   seen[i] gains x, y (0..1 of the frame), angle (degrees clockwise from frame-up, towards the part's front end),
-//   w, h (long and short side as a fraction of the frame WIDTH) and measured: true. Parts it can't isolate are
-//   returned unchanged.
+//   w, h (long and short side as a fraction of the frame WIDTH) and measured: true. A part it can't isolate keeps
+//   its last pose, with measured: false if it had been measured before.
 //   scale = { mmPerFrameWidth, from } when a part of known size is in view: real millimetres across the whole frame.
 
 const GRID = 180;                 // cells along the longer side of a part's search window
@@ -137,13 +137,103 @@ function refine(bmp, seen = []) {
       const m = measure(bmp, p);
       // Trust the measurement only when it stayed near where Claude pointed.
       if (m && Math.hypot(m.x - p.x, (m.y - p.y) * bmp.height / bmp.width) < 0.12) return { ...p, ...m };
-    } catch { /* keep Claude's rough pose */ }
-    return p;
+    } catch { /* keep the last pose */ }
+    return p.measured ? { ...p, measured: false } : p;         // not found this time: the pose is the last known one
   });
   const ref = out.find((p) => p.measured && KNOWN_MM[p.id]);
   return ref ? { seen: out, scale: { mmPerFrameWidth: Math.round(KNOWN_MM[ref.id] / ref.w), from: ref.id } } : { seen: out };
 }
 
+// watcher(): spots a new thing put on the bench after the inventory, with no AI. It keeps a coarse picture of the
+// bench; each tick it looks for a patch that changed, is not one of the known parts, is not a hand (it does not reach the
+// frame edge) and is a real object rather than the bare spot a part was moved away from.
+//   step(bmp, seen) -> null, or { x, y, w, h } once that patch has sat still for `still` ticks (x, y centre as 0..1
+//   of the frame; w, h as fractions of the frame WIDTH). Each new thing is reported once.
+const WATCH_W = 160;
+function watcher({ still = 12 } = {}) {
+  let ref = null, gw = 0, gh = 0, pending = null, flood = 0;
+  const sample = ({ data, width: W, height: H }) => {
+    const g = new Uint8Array(gw * gh * 3);
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+      const i = (Math.min(H - 1, Math.floor((gy + 0.5) * H / gh)) * W + Math.min(W - 1, Math.floor((gx + 0.5) * W / gw))) * 4;
+      const k = (gy * gw + gx) * 3;
+      g[k] = data[i]; g[k + 1] = data[i + 1]; g[k + 2] = data[i + 2];
+    }
+    return g;
+  };
+  const far = (g, k, c) => Math.abs(g[k] - c[0]) + Math.abs(g[k + 1] - c[1]) + Math.abs(g[k + 2] - c[2]) > 75;
+  function step(bmp, seen = []) {
+    if (!bmp || !bmp.data || !bmp.width || !bmp.height) return null;
+    const w = WATCH_W, h = Math.max(8, Math.round(WATCH_W * bmp.height / bmp.width));
+    if (!ref || w !== gw || h !== gh) { gw = w; gh = h; ref = sample(bmp); pending = null; return null; }
+    const now = sample(bmp), n = gw * gh;
+    // Cells that changed since the reference picture.
+    const changed = new Uint8Array(n);
+    let count = 0;
+    for (let c = 0; c < n; c++) if (far(now, c * 3, [ref[c * 3], ref[c * 3 + 1], ref[c * 3 + 2]])) { changed[c] = 1; count++; }
+    // The light changed or the camera moved: after a while, take a new reference picture.
+    if (count > 0.3 * n) { if (++flood > 3 * still) { ref = now; flood = 0; } pending = null; return null; }
+    flood = 0;
+    // Known parts (and their leads) are the tracker's business, not news.
+    const known = new Uint8Array(n);
+    for (const p of Array.isArray(seen) ? seen : []) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const rad = Math.max(0.04, 0.8 * Math.max(p.w || 0, p.h || 0)) * gw, cx = p.x * gw, cy = p.y * gh;
+      for (let gy = Math.max(0, Math.floor(cy - rad)); gy <= Math.min(gh - 1, Math.ceil(cy + rad)); gy++)
+        for (let gx = Math.max(0, Math.floor(cx - rad)); gx <= Math.min(gw - 1, Math.ceil(cx + rad)); gx++)
+          if (Math.hypot(gx + 0.5 - cx, gy + 0.5 - cy) <= rad) known[gy * gw + gx] = 1;
+    }
+    // Connected patches of change.
+    const label = new Int32Array(n), stack = new Int32Array(n);
+    let best = null;
+    for (let s = 0, id = 0; s < n; s++) {
+      if (!changed[s] || label[s]) continue;
+      id++;
+      let top = 0, size = 0, fresh = 0, x0 = gw, x1 = -1, y0 = gh, y1 = -1, edge = false;
+      stack[top++] = s; label[s] = id;
+      while (top) {
+        const c = stack[--top], cx = c % gw, cy = (c - cx) / gw;
+        size++; if (!known[c]) fresh++;
+        if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+        if (cx === 0 || cy === 0 || cx === gw - 1 || cy === gh - 1) edge = true;
+        if (cx + 1 < gw && changed[c + 1] && !label[c + 1]) { label[c + 1] = id; stack[top++] = c + 1; }
+        if (cx > 0 && changed[c - 1] && !label[c - 1]) { label[c - 1] = id; stack[top++] = c - 1; }
+        if (cy + 1 < gh && changed[c + gw] && !label[c + gw]) { label[c + gw] = id; stack[top++] = c + gw; }
+        if (cy > 0 && changed[c - gw] && !label[c - gw]) { label[c - gw] = id; stack[top++] = c - gw; }
+      }
+      if (size < 6) continue;
+      if (edge) continue;                                        // an arm reaching in (or the maker at the edge)
+      if (fresh < 6 || fresh < 0.5 * size) continue;             // a known part that moved a little
+      if (!best || fresh > best.fresh) best = { id, fresh, x0, x1, y0, y1 };
+    }
+    if (!best) { pending = null; return null; }
+    // Is something really there, or is this the bare bench where a part used to be? Compare the patch with the
+    // bench just around it.
+    const ring = [[], [], []];
+    const bx0 = Math.max(0, best.x0 - 2), bx1 = Math.min(gw - 1, best.x1 + 2), by0 = Math.max(0, best.y0 - 2), by1 = Math.min(gh - 1, best.y1 + 2);
+    for (let gy = by0; gy <= by1; gy++) for (let gx = bx0; gx <= bx1; gx++) {
+      const c = gy * gw + gx;
+      if (label[c] === best.id || changed[c]) continue;
+      ring[0].push(now[c * 3]); ring[1].push(now[c * 3 + 1]); ring[2].push(now[c * 3 + 2]);
+    }
+    const absorb = () => { for (let c = 0; c < n; c++) if (label[c] === best.id) { ref[c * 3] = now[c * 3]; ref[c * 3 + 1] = now[c * 3 + 1]; ref[c * 3 + 2] = now[c * 3 + 2]; } };
+    if (ring[0].length >= 4) {
+      const bg = ring.map(median);
+      let solid = 0, total = 0;
+      for (let c = 0; c < n; c++) if (label[c] === best.id) { total++; if (far(now, c * 3, bg)) solid++; }
+      if (solid < 0.3 * total) { absorb(); pending = null; return null; }     // bare bench: just remember it
+    }
+    // Wait until it has stopped moving.
+    const box = { x: (best.x0 + best.x1 + 1) / 2, y: (best.y0 + best.y1 + 1) / 2, w: best.x1 - best.x0 + 1, h: best.y1 - best.y0 + 1 };
+    const same = pending && Math.abs(pending.x - box.x) <= 1.5 && Math.abs(pending.y - box.y) <= 1.5 && Math.abs(pending.w - box.w) <= 3 && Math.abs(pending.h - box.h) <= 3;
+    pending = { ...box, ticks: same ? pending.ticks + 1 : 1 };
+    if (pending.ticks < still) return null;
+    absorb(); pending = null;
+    return { x: box.x / gw, y: box.y / gh, w: box.w / gw, h: box.h / gw };
+  }
+  return { step, reset() { ref = null; pending = null; flood = 0; } };
+}
+
 // Node (main process, tests) and a web worker (web/track-worker.js loads this file with importScripts) both use it.
-if (typeof module !== 'undefined' && module.exports) module.exports = { refine, _internal: { measure } };
-else if (typeof self !== 'undefined') self.bobPose = { refine };
+if (typeof module !== 'undefined' && module.exports) module.exports = { refine, watcher, _internal: { measure } };
+else if (typeof self !== 'undefined') self.bobPose = { refine, watcher };

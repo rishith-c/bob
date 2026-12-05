@@ -126,6 +126,27 @@ app.whenReady().then(async () => {
         !Array.isArray(seen) || seen.length > 40) return { seen: Array.isArray(seen) ? seen : [] };
     return pose.refine({ data, width, height }, seen);
   });
+  // Something new on the bench (the tracker's watcher found it): Claude names it from a full-resolution close-up,
+  // the pixels give its exact pose. { image (full frame), box { x, y, w, h } } -> { part, say } or { part: null }.
+  ipcMain.handle('bob:spot', async (_e, req) => {
+    try {
+      const b = req?.box;
+      if (typeof req?.image !== 'string' || !b || ![b.x, b.y, b.w, b.h].every(Number.isFinite)) return { part: null };
+      const b64 = req.image.replace(/^data:image\/jpeg;base64,/, '');
+      const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+      const { width, height } = img.getSize();
+      if (!width) return { part: null };
+      const bmp = { data: img.toBitmap(), width, height };
+      const rough = { id: 'new', x: b.x, y: b.y, w: Math.max(b.w, b.h), h: Math.min(b.w, b.h), angle: 0 };
+      const m = pose.refine(bmp, [rough]).seen[0];
+      const side = Math.max(m.w || 0.08, 0.05) * 1.5, tall = side * width / height;
+      const mm = Number.isFinite(req.mmPerFrameWidth) && m.measured ? [Math.round(m.w * req.mmPerFrameWidth), Math.round(m.h * req.mmPerFrameWidth)] : null;
+      const found = await brain.spot({ ...(mm ? { mm } : {}), image: frames.crop(b64, { x: Math.max(0, m.x - side / 2), y: Math.max(0, m.y - tall / 2), w: side, h: tall }, 0) });
+      if (!found) return { part: null };
+      const { say, ...what } = found;
+      return { part: pose.refine(bmp, [{ ...m, ...what }]).seen[0], say };
+    } catch (err) { console.warn('spot:', err.message); return { part: null }; }
+  });
   ipcMain.handle('bob:reset', () => { brain.reset(); brain.warm(); agent.reset(); if (!brain.available()) agent.warm(); });
   brain.warm();
   if (!brain.available()) agent.warm();         // voice lane: the ElevenLabs brain, connected before the first question
