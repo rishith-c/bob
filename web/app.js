@@ -1319,14 +1319,14 @@ function showStep(line) {
 }
 
 // ---- Code steps: Bob wrote the program for this step (step.code). The card shows it and the maker presses the
-// button: Upload sends it to an Arduino on USB (main/flash.js), a Pi's program is copied. Bob never uploads on his
-// own, and never says it is on the board before the upload has really finished.
+// button: Upload sends it to an Arduino on USB (main/flash.js), a Pi's program is copied. Bob also sends it himself as
+// soon as the board is on USB (watchBoard), and never says it is on the board before the upload has really finished.
 let flashing = null;                                   // the step whose program is uploading right now
 const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino Uno', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
 const FLASH_SAY = {
-  'no-board': 'Plug the Arduino into this computer with its USB cable, then press Upload again.',
+  'no-board': 'Plug the Arduino into this computer with its USB cable and I will send it.',
   'no-cli': 'This computer needs the Arduino command line tool before I can upload. Install arduino-cli, then press Upload again.',
-  upload: 'It compiled, but it did not reach the board. Unplug the USB cable, plug it back in, then press Upload again.',
+  upload: 'It compiled, but it did not reach the board. Unplug the USB cable and plug it back in, and I will send it again.',
   timeout: 'The upload took too long. Check the USB cable, then press Upload again.',
 };
 function codeOf(step = steps[i]) { return phase === 'build' && step?.code?.source ? step.code : null; }
@@ -1358,6 +1358,7 @@ async function runCode() {
   stopSpeaking();
   setBobState('thinking');
   $('seen').textContent = 'Compiling and uploading…';
+  speak('Sending the program to the board.');
   render();
   let r = null;
   try { r = await window.bob.flash?.({ board: c.board, file: c.file, source: c.source }); } catch { /* told below */ }
@@ -1374,6 +1375,28 @@ async function runCode() {
   tell(r?.reason === 'compile' ? `It did not compile. ${r.line || 'Tell me and I will look at the program again.'}`
     : FLASH_SAY[r?.reason] || 'The upload did not work. Check the USB cable, then press Upload again.', 'unsure');
 }
+// Bob sends the program himself: on a program step for an Arduino he watches the USB ports, and the moment the board
+// is there he compiles and uploads it. A failed try is not repeated until the board is unplugged and plugged back in
+// (the Upload button still retries at once).
+let autoFlash = null;                                  // { step, tried, busy }: the program step Bob is watching a port for
+async function watchBoard() {
+  const step = steps[i], c = codeOf(step);
+  if (!c || c.board === 'raspberry-pi' || flashing || paused || thinking || !window.bob?.boards) return;
+  if (autoFlash?.step !== step) autoFlash = { step, tried: false, busy: false };
+  const a = autoFlash;
+  if (a.busy) return;
+  a.busy = true;
+  let list = [];
+  try { list = await window.bob.boards(); } catch { /* no port seen */ }
+  a.busy = false;
+  const usb = Array.isArray(list) && list.some((d) => d.fqbn || /usbmodem|usbserial|wchusbserial|ttyACM|ttyUSB|^COM\d+$/i.test(String(d.port).split(/[\\/]/).pop()));
+  if (!usb) { a.tried = false; return; }               // unplugged: the next plug-in gets a fresh try
+  if (a.tried) return;
+  a.tried = true;
+  await Promise.race([speechDone, wait(8000)]);        // let Bob finish saying what the program does
+  if (steps[i] === step && codeOf(step) && !flashing && !paused && !thinking) await runCode();
+}
+if (typeof setInterval === 'function') setInterval(watchBoard, 2000);
 async function nextStep({ skip = false } = {}) {
   if (autoBusy && lookBusy && !paused && phase === 'build') { nextAfterAuto = true; setBobState('looking'); return; }   // Bob is already looking
   if (paused || thinking || lookBusy || checkingNext || phase !== 'build' || !steps[i]) return;

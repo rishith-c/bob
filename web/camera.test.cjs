@@ -53,6 +53,7 @@ async function page(options = {}) {
       ask: options.ask,
       spot: options.spot,
       flash: options.flash,
+      boards: options.boards,
     } },
   });
   await vm.runInContext(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8'), context);
@@ -617,6 +618,29 @@ test('a program step: the card shows Bob\u2019s sketch, the maker presses Upload
   app.run('paused = true');
   await app.run('runCode()');                                          // paused: the button does nothing
   assert.equal(sent.length, 3);
+});
+
+test('Bob sends the program himself once the board is on USB, and tries again only after a replug', async () => {
+  const code = { board: 'arduino:avr:uno', file: 'sweep.ino', source: 'void setup() {}\nvoid loop() {}', explain: 'It sweeps the horn.' };
+  const results = [{ ok: false, reason: 'upload', log: '' }, { ok: true, port: '/dev/cu.usbmodem1', log: '' }];
+  const sent = [];
+  let ports = [];
+  const app = await page({ setTimeout, ask: async () => ({ say: '', phase: 'build', simulated: true }),
+    boards: async () => ports, flash: async (req) => { sent.push(req); return results.shift(); } });
+  app.run(`steps = [{ id: 'upload', say: 'Plug the Arduino in.', check: 'program uploaded (maker confirms)', scene: {}, code: ${JSON.stringify(code)} }, { id: 'power', say: 'Power it.', check: 'on (maker confirms)', scene: {} }]; i = 0; setPhase('build'); stopSpeaking(); showStep(); stopSpeaking()`);
+  await app.run('watchBoard()');                                       // nothing on USB: nothing sent
+  assert.equal(sent.length, 0);
+  ports = [{ port: '/dev/cu.usbmodem1', fqbn: 'arduino:avr:uno', name: 'Arduino Uno' }];
+  await app.run('watchBoard()');                                       // the board is there: Bob uploads without a button
+  assert.equal(sent.length, 1);
+  assert.match(app.elements.get('seen').textContent, /did not reach the board/);
+  await app.run('watchBoard()');                                       // a failed try is not repeated while it stays plugged in
+  assert.equal(sent.length, 1);
+  ports = [];
+  await app.run('watchBoard()');                                       // unplugged
+  ports = [{ port: '/dev/cu.usbmodem1', fqbn: null, name: null }];
+  await app.run('watchBoard()');                                       // plugged back in: a fresh try, and the step passes
+  assert.equal(sent.length, 2);
 });
 
 test('a reply with a view moves the twin\u2019s camera and leaves the step alone; a seat turns the twin', async () => {

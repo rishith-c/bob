@@ -132,8 +132,8 @@ When the build needs a program, you write it yourself and it is its own step, af
 "code" holds the complete program, correct for the exact pins this plan wired, using only what ships with the board
 package or is named in the reference (Servo, Wire, Adafruit PWM Servo Driver; on a Pi the libraries the reference
 names). When the reference gives test code, use it. For an Arduino that step's "say" is like "Plug the Arduino into
-this computer with its USB cable, then press Upload." and its "check" is "program uploaded (maker confirms)"; the
-maker presses Upload, you never claim it is on the board before they have. For a Pi the maker copies it: say where to
+this computer with its USB cable and I will send the program." and its "check" is "program uploaded (maker confirms)"; the app
+uploads it as soon as the board is on USB, you never claim it is on the board before that. For a Pi the maker copies it: say where to
 paste it and how to run it. "explain" teaches: what the program does and the one line worth understanding.
 "view" moves the 3D twin's camera and nothing else: when the maker asks to see, zoom in on, show or look closer at
 something, answer in one short sentence and set "view" to that part or pin, with the same names as scene.target;
