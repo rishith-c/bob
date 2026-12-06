@@ -149,7 +149,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
 
   // ---------- measured poses: the camera's numbers, in real millimetres ----------
   // The body is what rests on the mat: every mesh but trailing leads (a servo's coiled lead must not hold it up).
-  const isLead = (m) => /wire|cable|lead|plug|connector/i.test(m.name + ' ' + (m.material?.name || ''));
+  const isLead = (m) => /wire|cable|lead|plug|connector|contact/i.test(m.name + ' ' + (m.material?.name || ''));
   function bodyBox(o) { // world box of the body, from the vertices (exact under any rotation)
     o.updateMatrixWorld(true); const b = new THREE.Box3(), all = new THREE.Box3();
     o.traverse((m) => { if (!m.isMesh || !m.geometry) return; const mb = new THREE.Box3().setFromObject(m, true); all.union(mb); if (!isLead(m)) b.union(mb); });
@@ -1570,7 +1570,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     for (const o of parts.values()) {
       if (!o.visible || !o.userData.hd) continue;
       let c = o.userData.ropeBox;
-      if (!c) { c = o.userData.ropeBox = { body: hostLocalBox(o, /^(?!.*(wire|cable|lead|plug|connector)).*$/i), surface: hostLocalBox(o, /pcb/i) }; if (c.surface.isEmpty()) c.surface = null; }
+      if (!c) { c = o.userData.ropeBox = { body: hostLocalBox(o, /^(?!.*(wire|cable|lead|plug|connector|contact)).*$/i), surface: hostLocalBox(o, /pcb/i) }; if (c.surface.isEmpty()) c.surface = null; }
       // matrixWorld is current: every pose change goes through applyPose or the render
       let f = partFrames.get(o); if (!f) { f = { seen: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), m: new THREE.Matrix4(), inv: new THREE.Matrix4(), body: new THREE.Box3(), surface: null }; partFrames.set(o, f); }
       if (!f.seen.equals(o.matrixWorld)) { f.seen.copy(o.matrixWorld); uprightFrame(o.matrixWorld, c, f); moved = true; }
