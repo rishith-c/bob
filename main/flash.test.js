@@ -81,6 +81,26 @@ test('boards: reads both arduino-cli list shapes; findCli looks past a short PAT
   assert.equal(findCli({ PATH: '/usr/bin:/bin' }, 'darwin', (p) => p === '/opt/homebrew/bin/arduino-cli'), '/opt/homebrew/bin/arduino-cli');
   assert.equal(findCli({ Path: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, 'win32', (p) => p.endsWith('Arduino CLI\\arduino-cli.exe')), 'C:\\Users\\a\\AppData\\Local\\Programs\\Arduino CLI\\arduino-cli.exe');
   assert.equal(findCli({ PATH: '/usr/bin' }, 'linux', () => false), null);
-  assert.deepEqual(pick([{ port: 'COM3', fqbn: null }], 'arduino:avr:uno'), { port: 'COM3', board: 'arduino:avr:uno' });
+  assert.deepEqual(pick([{ port: 'COM3', fqbn: null }], 'arduino:avr:uno'), { port: 'COM3', board: 'arduino:avr:uno', guessed: true });   // an unnamed port: the board is the plan's guess
   assert.equal(errorLine('all good'), '');
+});
+
+test('flash: a Mega on USB gets a Mega build, and an unnamed clone that refuses one AVR upload is tried as the other', async () => {
+  let f = fake([['/dev/cu.usbmodem1101', 'arduino:avr:mega']]);
+  let r = await flash({ board: 'arduino:avr:uno', file: 'sweep.ino', source: SKETCH }, { exec: f.exec, cli: '/x/arduino-cli', tmp: tmp() });
+  assert.equal(r.ok, true);
+  assert.equal(r.board, 'arduino:avr:mega');                // compiled for what is really plugged in
+  assert.equal(f.calls.find((x) => x.args[0] === 'compile').args[2], 'arduino:avr:mega');
+  const tried = [];
+  const exec = (file, args, opts, cb) => {
+    if (args[0] === 'board') return cb(null, list([['/dev/cu.usbserial-1410']]), '');
+    tried.push(args[2]);
+    if (args[2] === 'arduino:avr:mega') return cb(null, 'Sketch uses 2000 bytes', '');
+    cb(Object.assign(new Error('exit'), { code: 1 }), 'Sketch uses 2000 bytes (6%) of program storage space.', 'avrdude: stk500_getsync(): not in sync');
+  };
+  r = await flash({ board: 'arduino:avr:uno', file: 'sweep.ino', source: SKETCH }, { exec, cli: '/x/arduino-cli', tmp: tmp() });
+  assert.deepEqual(tried, ['arduino:avr:uno', 'arduino:avr:mega']);
+  assert.equal(r.ok, true);
+  assert.equal(r.board, 'arduino:avr:mega');
+  assert.equal('guessed' in r, false);
 });

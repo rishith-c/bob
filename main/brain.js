@@ -16,7 +16,7 @@ const STEP_ACTIONS = ['place', 'attach', 'screw', 'plug', 'flip', 'inspect'];
 const SHOTS = ['overview', 'close', 'orbit', 'top'];
 // Boards Bob may write a program for. The arduino ones can be uploaded over USB (main/flash.js); a Pi's is copied.
 const SEATS = ['bottom', 'left', 'top', 'right'];      // the edge of the camera picture the maker sits at
-const CODE_BOARDS = ['arduino:avr:uno', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi', 'raspberry-pi'];
+const CODE_BOARDS = ['arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi', 'raspberry-pi'];
 const FACES = ['top', 'bottom', 'side', 'end']; // which face of a part points at the camera
 const DEFAULT_PARTS = ['raspberry-pi-5', 'raspberry-pi-4', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n',
   'hc-sr04', 'pca9685', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
@@ -106,7 +106,7 @@ Reply with exactly one JSON object and nothing else, with "say" first:
    camera should see, "scene": {"part": library id, "side"?: "left"|"right"|"front"|"back"|"top"|"bottom",
    "action": "place"|"attach"|"screw"|"plug"|"flip"|"inspect", "shot": "overview"|"close"|"orbit"|"top",
    "target"?: "part-id:anchor", "from"?: "part-id:anchor"},
-   "code"?: {"board": "arduino:avr:uno"|"arduino:renesas_uno:minima"|"arduino:renesas_uno:unor4wifi"|"raspberry-pi",
+   "code"?: {"board": "arduino:avr:uno"|"arduino:avr:mega"|"arduino:renesas_uno:minima"|"arduino:renesas_uno:unor4wifi"|"raspberry-pi",
      "file": string like "sweep.ino" or "sweep.py", "source": the whole program, "explain": two short spoken sentences on what it does}}]},
  "inventory"?: {"seen": [{"id": part id, "label": string, "x": number, "y": number, "w": number, "h": number, "angle": number, "face": "top"|"bottom"|"side"|"end",
    "confidence": number}], "missing": [library id], "ask"?: string}}
@@ -128,6 +128,10 @@ Plan from what is really on the bench: whatever the maker asks for (drive this s
 sensor, show text on this display), use the parts you saw, and name any part that is missing. Never add a step for
 something the bench picture already shows done, and never a step about which way a part faces or lies unless the
 wiring needs it: the first step is the first real action.
+An Arduino Mega 2560 (the long Arduino board with the double row of pins at the end) is welcome: call it "Arduino
+Mega" when you speak, report it in the inventory and in scene targets with the id "arduino-uno" (the twin draws that
+board, and pins 0 to 13, GND and 5V sit in the same places on both), and give its program the board
+"arduino:avr:mega". A small servo (SG90) may take 5V and GND straight from the Arduino for a no-load sweep.
 When the build needs a program, you write it yourself and it is its own step, after the wiring and before power-on:
 "code" holds the complete program, correct for the exact pins this plan wired, using only what ships with the board
 package or is named in the reference (Servo, Wire, Adafruit PWM Servo Driver; on a Pi the libraries the reference

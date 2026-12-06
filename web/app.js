@@ -1322,7 +1322,7 @@ function showStep(line) {
 // button: Upload sends it to an Arduino on USB (main/flash.js), a Pi's program is copied. Bob also sends it himself as
 // soon as the board is on USB (watchBoard), and never says it is on the board before the upload has really finished.
 let flashing = null;                                   // the step whose program is uploading right now
-const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino Uno', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
+const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino Uno', 'arduino:avr:mega': 'Arduino Mega', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
 const FLASH_SAY = {
   'no-board': 'Plug the Arduino into this computer with its USB cable and I will send it.',
   'no-cli': 'This computer needs the Arduino command line tool before I can upload. Install arduino-cli, then press Upload again.',

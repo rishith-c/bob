@@ -6,7 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const BOARDS = ['arduino:avr:uno', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi'];
+const BOARDS = ['arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi'];
+const AVR = ['arduino:avr:mega', 'arduino:avr:uno'];  // a clone with a plain USB serial chip does not say which it is
 const USB_PORT = /usbmodem|usbserial|wchusbserial|ttyACM|ttyUSB|^COM\d+$/i;
 
 // arduino-cli is looked up on PATH, then where each platform's installers put it (an app started from the Dock
@@ -52,7 +53,7 @@ function pick(list, board) {
   const known = list.filter((d) => BOARDS.includes(d.fqbn));
   if (known.length === 1) return { port: known[0].port, board: known[0].fqbn };
   const usb = list.filter((d) => USB_PORT.test(d.port.split(/[\\/]/).pop()));
-  return usb.length === 1 ? { port: usb[0].port, board } : null;
+  return usb.length === 1 ? { port: usb[0].port, board, guessed: true } : null;
 }
 
 // The one line of a failed build worth saying out loud: "line 5: 'pos' was not declared in this scope".
@@ -72,17 +73,25 @@ async function flash(req, { exec, cli = findCli(), tmp = os.tmpdir() } = {}) {
   if (!BOARDS.includes(board) || typeof file !== 'string' || !/^[\w.-]{1,40}$/.test(file) ||
       typeof source !== 'string' || !source.trim() || source.length > 6000) return { ok: false, reason: 'bad-request', log: '' };
   if (!cli) return { ok: false, reason: 'no-cli', log: '' };
-  const target = pick(await boards({ exec, cli }), board);
-  if (!target) return { ok: false, reason: 'no-board', log: '' };
+  const found = pick(await boards({ exec, cli }), board);
+  if (!found) return { ok: false, reason: 'no-board', log: '' };
+  const target = { port: found.port, board: found.board };
   // arduino-cli wants the sketch in a folder of the same name
   const name = file.replace(/\.[^.]*$/, '').replace(/[^\w-]/g, '_').replace(/^[^A-Za-z0-9]+/, '') || 'sketch';
   const dir = path.join(fs.mkdtempSync(path.join(tmp, 'bob-sketch-')), name);
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, `${name}.ino`), source);
-  const r = await run(cli, ['compile', '--fqbn', target.board, '--upload', '-p', target.port, dir], 90000, exec);
+  let r = await run(cli, ['compile', '--fqbn', target.board, '--upload', '-p', target.port, dir], 90000, exec);
+  let built = /Sketch uses|bytes of program storage/i.test(r.out + r.err);     // it compiled: the USB link is what failed
+  // An unnamed USB serial port that refused the upload may be the other AVR board (a Mega clone planned as an Uno, or
+  // the reverse): try that once before giving up.
+  const other = AVR.find((b) => b !== target.board);
+  if (r.code !== 0 && built && !r.timedOut && found.guessed && AVR.includes(target.board)) {
+    const again = await run(cli, ['compile', '--fqbn', other, '--upload', '-p', target.port, dir], 90000, exec);
+    if (again.code === 0) { r = again; target.board = other; }
+  }
   const log = (r.out + '\n' + r.err).trim().slice(-1200);
   if (r.code === 0) return { ok: true, ...target, log };
-  const built = /Sketch uses|bytes of program storage/i.test(r.out + r.err);   // it compiled: the USB link is what failed
   return { ok: false, ...target, reason: r.timedOut ? 'timeout' : built ? 'upload' : 'compile', line: errorLine(r.err + '\n' + r.out), log };
 }
 
