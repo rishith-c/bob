@@ -738,6 +738,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (text === libText) return true; libText = text;
     let manifest; try { manifest = JSON.parse(text); } catch { return true; }
     const list = (Array.isArray(manifest) ? manifest : manifest.parts || []).filter((e) => e && e.id && (e.file || e.glb));
+    if (!list.some((e) => e.id === 'esp32-devkit')) list.push(ESP32);
     libIds = new Set(list.flatMap((e) => [e.id, ...(e.aliases || [])]));
     const loader = new GLTFLoader(), fresh = [];
     await Promise.all(list.map(async (entry) => {
@@ -746,7 +747,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const targets = libDone.get(entry.id) === sig ? all.filter((o) => !o.userData.hd) : all;
       if (!targets.length) return;
       try {
-        const g = await glbFor(loader, new URL(entry.file || entry.glb, libUrl).href, entry);
+        const g = entry.make ? { scene: entry.make() } : await glbFor(loader, new URL(entry.file || entry.glb, libUrl).href, entry);
         for (const o of targets) { fitInto(o.userData.inner, g.scene.clone(true), entry); if (Array.isArray(entry.front)) o.userData.front = new THREE.Vector3(...entry.front); o.userData.hd = true; o.userData.inner.visible = true; fresh.push(o); }
         libDone.set(entry.id, sig);
       } catch (e) { console.warn('twin: library part skipped', entry.id, e?.message); }
@@ -1109,6 +1110,32 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     await d; phase = 'build'; settle();
   }
 
+  // ESP32 dev board (30-pin ESP32-WROOM-32 DevKit, 51.5 x 28 mm, standing on its own pins): built here, in metres, long
+  // axis along x with the antenna at +x and the USB socket at -x. Pin rows are 25.4 mm apart at 2.54 mm pitch.
+  const ESP = { l: 0.0515, w: 0.028, t: 0.0016, y: 0.0085, row: 0.0127, pin: (k) => (7 - k) * 0.00254 };
+  function esp32Model() {
+    const g = new THREE.Group(), top = ESP.y + ESP.t, box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+    const pcb = new THREE.MeshPhysicalMaterial({ color: 0x16181b, roughness: 0.55, specularIntensity: 0.25 });
+    const silk = new THREE.MeshBasicMaterial({ color: 0xe9ebec, toneMapped: false });
+    box(ESP.l, ESP.t, ESP.w, pcb, 0, ESP.y + ESP.t / 2, 0);
+    for (const z of [-ESP.row, ESP.row]) {
+      box(15 * 0.00254, 0.0025, 0.00254, M.header, 0, ESP.y - 0.00125, z);                        // the header's plastic strip
+      for (let k = 0; k < 15; k++) { box(0.00064, ESP.y, 0.00064, M.gold, ESP.pin(k), ESP.y / 2, z); box(0.0011, 0.0005, 0.0011, M.tin, ESP.pin(k), top + 0.00025, z); }
+    }
+    box(0.0255, 0.0008, 0.018, pcb, 0.0125, top + 0.0004, 0);                                       // the WROOM module's own board
+    box(0.0176, 0.0023, 0.0158, M.steel, 0.0095, top + 0.0008 + 0.00115, 0);                        // its shield can
+    box(0.0058, 0.00012, 0.0150, M.gold, 0.0222, top + 0.00086, 0);                                 // antenna trace
+    box(0.0075, 0.0032, 0.0090, M.steel, -0.0225, top + 0.0016, 0);                                 // USB socket
+    for (const z of [-0.0085, 0.0085]) { box(0.0042, 0.0016, 0.0032, M.steel, -0.0215, top + 0.0008, z); box(0.0016, 0.0009, 0.0016, M.black, -0.0215, top + 0.00195, z); }  // EN and BOOT
+    box(0.0065, 0.0017, 0.0035, M.black, -0.0115, top + 0.00085, 0.0045);                           // regulator
+    box(0.0045, 0.0014, 0.0045, M.black, -0.0115, top + 0.0007, -0.0045);                           // USB serial chip
+    box(0.0016, 0.0006, 0.0008, new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false }), -0.004, top + 0.0003, 0.0088);  // power LED
+    for (const z of [-ESP.row + 0.0021, ESP.row - 0.0021]) box(15 * 0.00254, 0.00008, 0.0009, silk, 0, top + 0.00005, z);   // pin label strips
+    return g;
+  }
+  const ESP32 = { id: 'esp32-devkit', aliases: ['esp32', 'esp32-devkit-v1', 'esp32-wroom-32', 'esp32-wroom', 'esp32-dev-board'], make: esp32Model, units: 'm', frame: 'bob',
+    anchors: { GND: [ESP.pin(13), ESP.y + ESP.t, -ESP.row], VIN: [ESP.pin(14), ESP.y + ESP.t, -ESP.row], '5V': [ESP.pin(14), ESP.y + ESP.t, -ESP.row],
+      '3V3': [ESP.pin(14), ESP.y + ESP.t, ESP.row], D18: [ESP.pin(6), ESP.y + ESP.t, ESP.row], D19: [ESP.pin(5), ESP.y + ESP.t, ESP.row], D5: [ESP.pin(7), ESP.y + ESP.t, ESP.row], D13: [ESP.pin(12), ESP.y + ESP.t, -ESP.row] } };
   // A detected part with no built-in layout (e.g. an MG996R) gets an empty slot that only its HD model can fill.
   function genericPart(id, n) {
     const o = new THREE.Group(), inner = new THREE.Group(); o.add(inner);
@@ -1129,7 +1156,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   const nice = (id) => id.replace(/[-_]/g, ' ').replace(/\b(\w)/g, (m) => m.toUpperCase());
   function markPending(o) {
-    if (o.userData.hd || ghosts.has(o)) return;
+    if (o.userData.hd || ghosts.has(o) || /jumper|wire|cable/i.test(o.userData.def.id)) return;   // a loose wire is not boxed: its footprint is only the box around a curl
     const g = new THREE.Group(), frame = new THREE.Group(); g.add(frame);
     for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), ghostInk); b.renderOrder = 3; frame.add(b); }
     const { t, aspect } = labelTex(o.userData.seen?.label || nice(o.userData.def.id));

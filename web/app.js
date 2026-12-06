@@ -257,6 +257,7 @@ function layoutAdvice(list = steps) {
   const tips = [], notes = [];
   // 1. touching or stacked: no room for fingers or a jumper's housing between them
   for (let a = 0; a < seen.length && tips.length < 2; a++) for (let b = a + 1; b < seen.length && tips.length < 2; b++) {
+    if (/jumper|wire|cable/i.test(`${seen[a].id} ${seen[b].id}`)) continue;   // a loose wire lying against a part is normal
     const g = gap(seen[a], seen[b]);
     if (g > 8 * (unit / 1000)) continue;
     const [p, q] = [partName(seen[a]), partName(seen[b])];
