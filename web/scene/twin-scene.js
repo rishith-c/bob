@@ -161,7 +161,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const L = o.userData.leads ||= (() => { const out = []; o.traverse((m) => { if (m.isMesh && isLead(m)) out.push({ m, parent: m.parent }); }); return out; })();
     if (!L.length) return;
     for (const { m, parent } of L) if (!m.parent) parent.add(m);
-    let show = face === 'top';
+    let show = face === 'top' && o.userData.def?.id !== 'sg90'; // the SG90's lead is laid as a real wire (ensureServoLeads), whichever way it lies
     if (show) { const sv = { p: o.position.clone(), q: o.quaternion.clone() }; o.position.set(0, 0, 0); o.quaternion.identity(); const b = bodyBox(o), l = new THREE.Box3(); for (const { m } of L) l.union(new THREE.Box3().setFromObject(m, true)); show = l.min.y >= b.min.y - 0.001; o.position.copy(sv.p); o.quaternion.copy(sv.q); o.updateMatrixWorld(true); }
     if (!show) for (const { m } of L) m.parent?.remove(m);
   }
@@ -809,7 +809,15 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     for (const a of list) { const v = a.pos || a.position || a.p || a.xyz; if (Array.isArray(v)) { const pt = new THREE.Vector3(...v); anchors.set(pinKey(a.name), () => glb.localToWorld(pt.clone())); } }
     inner.userData.anchors = anchors; inner.userData.ends = null;
   }
-  function anchorOf(o, pin) { const a = o?.userData.inner.userData.anchors; const f = a && (a.get(pinKey(pin)) || a.get(pinKey('D' + pin)) || a.get(pinKey('GPIO' + pin)) || a.get(pinKey('PIN' + pin))); return f ? f() : null; }
+  const LEAD_SERVO = /^(sg90|mg996r)$/;
+  const servoWire = (pin) => { const k = String(pin || '').toUpperCase(); return /GND|BROWN|BLACK|GROUND|NEG/.test(k) ? 1 : /SIG|PWM|ORANGE|YELLOW|WHITE|DATA|PULSE|CONTROL/.test(k) ? -1 : /VCC|5V|V\+|VIN|VDD|RED|POWER|PWR/.test(k) ? 0 : null; }; // the socket across the plug: orange, red, brown
+  function leadSocket(o, pin) { // a servo's wire ends in the plug on its lead, lying on the mat: that socket's mouth
+    if (!o || !LEAD_SERVO.test(o.userData.def?.id) || servoWire(pin) === null) return null;
+    if (!o.userData.lead) ensureServoLeads(true);
+    const L = o.userData.lead; if (!L || L.attached?.length) return null;
+    L.a.updateMatrixWorld(true); return L.a.localToWorld(new THREE.Vector3(servoWire(pin) * PITCH, 0, 0));
+  }
+  function anchorOf(o, pin) { const s = leadSocket(o, pin); if (s) return s; const a = o?.userData.inner.userData.anchors; const f = a && (a.get(pinKey(pin)) || a.get(pinKey('D' + pin)) || a.get(pinKey('GPIO' + pin)) || a.get(pinKey('PIN' + pin)) || a.get(pinKey(String(pin).replace(/^\s*(GPIO|IO)[\s_-]*/i, 'D')))); return f ? f() : null; }
   function syncExtras() { // the second housing of each jumper wears the same model as the first
     const pairs = [[parts.get('redjumper'), redB], ...jumperA.map((a, i) => [parts.get(`jumper:${i}`), a])];
     for (const [src, dst] of pairs) {
@@ -987,6 +995,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const skipped = mine !== stepSeq;
       if (!skipped) { stopPT(); cadGive(null); } // a new step takes the camera back
       const sc = step?.scene; if (benchScan && !skipped) fadeScan();
+      wireHint = step?.say || '';
       if (!sc || !sc.part) { if (skipped) return; await shoot(SHOTS.build(), 1.6); await wait(1.0); settle(); return; }
       const [tid, tpin] = String(sc.target || '').split(':'), kit = /^(plate|bracket|motor|wheel|driver|battery|pi|screw|cable|jumper)$/.test(sc.part), lib = !kit && (drawn(sc.part) || drawn(tid));
       for (const o of parts.values()) releaseHold(o); // the last step's demonstration gives way to what the camera sees
@@ -1236,9 +1245,35 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     x.font = `500 ${px}px Helvetica, Arial, sans-serif`; x.fillStyle = '#c4c7c8'; x.textBaseline = 'middle'; x.fillText(text, 4, c.height / 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { t, aspect: c.width / c.height };
   }
+  // A loose jumper the camera saw: a wire of its own colour lying on the mat along its measured line, a housing on each
+  // end (a pin where the end is male). It leaves the pile when a step picks it up.
+  const WIRE_WORDS = { black: 0x202020, red: 0xd81f1f, white: 0xe8e8e2, yellow: 0xf0c419, green: 0x1d9e48, blue: 0x2366d8, orange: 0xf07818, brown: 0x5a3420, purple: 0x7d3cc8, grey: 0x8c8c8c, gray: 0x8c8c8c };
+  const wireColour = (t) => { const m = /\b(black|red|white|yellow|green|blue|orange|brown|purple|grey|gray)\b(?=[\s-]+(?:jumper|wire|cable|dupont))/i.exec(t || ''); return m ? WIRE_WORDS[m[1].toLowerCase()] : null; };
+  let wireHint = '', looseN = 0;
+  function looseWire(o) {
+    if (o.userData.wire) return;
+    const s = o.userData.seen || {}, F = frameSize(), len = Math.min(0.2, Math.max(0.1, Math.max(s.w || 0, s.h || 0) * F.w));
+    const col = wireColour(s.label) ?? EXTRA_WIRE[extraWire++ % EXTRA_WIRE.length], id = o.userData.def.id, k = looseN++;
+    const half = len / 2 - HOUSING, amp = len * 0.06, ph = k * 2.4, pts = [];
+    for (let i = 0; i <= 24; i++) { const u = i / 24; pts.push(new THREE.Vector3((u - 0.5) * 2 * half, WIRE_R, amp * Math.sin(u * Math.PI * 2 + ph) * Math.sin(u * Math.PI))); }
+    const g = new THREE.Group(), curve = new THREE.CatmullRomCurve3(pts), plastic = plasticMat.clone(), gold = M.gold.clone(), t = PITCH - 0.00012;
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, WIRE_R, 10), wireMat(col).clone()); wire.name = 'wire'; g.add(wire);
+    const male = /-mm$/.test(id) ? [1, 1] : /-ff$/.test(id) ? [0, 0] : [1, 0];
+    [0, 1].forEach((e) => {
+      const d = curve.getTangent(e).setY(0).normalize(); if (!e) d.negate(); // out of the wire's end
+      const h = new THREE.Group(); h.position.copy(pts[e ? 24 : 0]).setY(t / 2 + 0.0001); h.quaternion.setFromUnitVectors(Y_AXIS, d);
+      const body = new THREE.Mesh(new RoundedBoxGeometry(t, HOUSING, t, 2, 0.0003), plastic); body.position.y = HOUSING / 2; body.name = 'wire-housing'; h.add(body);
+      if (male[e]) { const pin = new THREE.Mesh(new THREE.BoxGeometry(0.00064, PIN_LEN, 0.00064), gold); pin.position.y = HOUSING + PIN_LEN / 2; pin.name = 'wire-pin'; h.add(pin); }
+      g.add(h);
+    });
+    g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    o.userData.inner.add(g); o.userData.wire = { col }; invalidate();
+  }
+  function takeLoose(col) { const loose = [...parts.values()].filter((o) => o.userData.wire && o.userData.inner.visible); const o = loose.find((x) => x.userData.wire.col === col) || loose[0]; if (o) { o.userData.inner.visible = false; invalidate(); } }
   const nice = (id) => id.replace(/[-_]/g, ' ').replace(/\b(\w)/g, (m) => m.toUpperCase());
   function markPending(o) {
-    if (o.userData.hd || ghosts.has(o) || /jumper|wire|cable/i.test(o.userData.def.id)) return;   // a loose wire is not boxed: its footprint is only the box around a curl
+    if (/jumper|wire|cable/i.test(o.userData.def.id)) { if (!o.userData.hd) looseWire(o); return; } // a loose wire is drawn as a wire, never boxed
+    if (o.userData.hd || ghosts.has(o)) return;
     const g = new THREE.Group(), frame = new THREE.Group(); g.add(frame);
     for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), ghostInk); b.renderOrder = 3; frame.add(b); }
     const { t, aspect } = labelTex(o.userData.seen?.label || nice(o.userData.def.id));
@@ -1657,7 +1692,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // output shaft, ending in a 3-pin female connector that lies on the mat beside the servo until a step plugs it in.
   function ensureServoLeads(now = false) {
     for (const s of parts.values()) {
-      if (s.userData.def.id !== 'mg996r' || !s.visible || !s.userData.hd || s.userData.lead) continue;
+      if (!LEAD_SERVO.test(s.userData.def.id) || !s.visible || !s.userData.hd || s.userData.lead) continue;
+      const leadLen = s.userData.def.id === 'sg90' ? 0.25 : 0.3;
       const still = s.userData.leadM ||= new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
       if (!now && !still.equals(s.matrixWorld)) { still.copy(s.matrixWorld); continue; } // lay the lead only once the servo has come to rest
       const box = hostLocalBox(s, /case/i); if (box.isEmpty()) continue;
@@ -1671,16 +1707,16 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       // As it lies on a real desk: a small relaxed coil (about 7 cm across, 1.35 turns, opening slowly so the turns don't
       // sit on each other) right beside the servo, leaving along the cable exit and curling toward the middle of the mat
       // (or the other way if that side is blocked). The rope is laid exactly along it, so nothing is compressed.
-      const walls = ropeObstacles().out, lead = 0.012, Larc = (0.3 - 2 * lead) * 0.985, turn = 1.35 * 2 * Math.PI;
+      const walls = ropeObstacles().out, lead = 0.012, Larc = (leadLen - 2 * lead) * 0.985, turn = 1.35 * 2 * Math.PI;
       const coil = (sd, k) => { const pts = []; for (let i = 0; i <= 96; i++) { const th = (i / 96) * turn, r = k * (0.03 + 0.007 * th / turn); pts.push(e.p.clone().setY(0).addScaledVector(out, lead + r * Math.sin(th)).addScaledVector(perp, sd * (0.03 * k - r * Math.cos(th)))); } return pts; };
       const len = (pts) => pts.reduce((a, q, i) => a + (i ? q.distanceTo(pts[i - 1]) : 0), 0);
       const arcFor = (sd) => coil(sd, Larc / len(coil(sd, 1)));
       const blocked = (pts) => pts.filter((q) => q.x < mb.min.x + 0.02 || q.x > mb.max.x - 0.02 || q.z < mb.min.z + 0.02 || q.z > mb.max.z - 0.02 || walls.some((w) => { const l = q.clone().applyMatrix4(w.inv); return l.x > w.body.min.x - 0.006 && l.x < w.body.max.x + 0.006 && l.z > w.body.min.z - 0.006 && l.z < w.body.max.z + 0.006; })).length;
       const A = arcFor(1), B = arcFor(-1), arc = blocked(B) < blocked(A) ? B : A;
       const tan = arc[arc.length - 1].clone().sub(arc[arc.length - 2]).setY(0).normalize(), spot = arc[arc.length - 1].clone().addScaledVector(tan, HOUSING + lead); // the housing's back (where the ribbon leaves it) at the arc's end
-      const L = lessonFor(`mg996r-lead:${s.name}`, 3); L.servo = s;
+      const L = lessonFor(`servo-lead:${s.name}`, 3); L.servo = s;
       applyPose(L.a, lyingPose(spot, spot.clone().add(tan))); L.a.visible = true;
-      const R = newRope(L, { ends: [housingEnd(L.a), end], hosts: [null, s], colours: [0xe5751f, 0xc8231d, 0x5a3420], length: 0.3, ribbon: true, seed: 5 });
+      const R = newRope(L, { ends: [housingEnd(L.a), end], hosts: [null, s], colours: [0xe5751f, 0xc8231d, 0x5a3420], length: leadLen, ribbon: true, seed: 5 });
       R.sideOf = (v) => v.set(1, 0, 0).transformDirection(L.a.matrixWorld);
       { const r = R.rope; r.pins(); const path = arc.slice().reverse(); path[0] = new THREE.Vector3().fromArray(r.x, r.k * 3); path[path.length - 1] = new THREE.Vector3().fromArray(r.x, (r.n - 1 - r.k) * 3); r.lay(path, 1); settleRope(R, ropeObstacles().out); }
       s.userData.lead = L;
@@ -1693,7 +1729,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // scene: { part: 'jumper-ff', action: 'plug', from: 'raspberry-pi-4:3', target: 'pca9685:SDA' } or { part: 'mg996r', target: 'pca9685:ch0-PWM' }
   async function lessonPlug(sc, host, pin, at, instant = false) {
     const servo = /jumper|dupont|wire/i.test(sc.part) ? null : drawn(sc.part), n = servo ? 3 : 1;
-    let along = null, L, start;
+    let along = null, L, start, lead = null;
     if (servo) {
       const ch = String(pin).replace(/-.*$/, ''), pw = anchorOf(host, `${ch}-PWM`), vp = anchorOf(host, `${ch}-V+`), gn = anchorOf(host, `${ch}-GND`);
       if (pw && gn) { at = vp || pw.clone().lerp(gn, 0.5); along = gn.clone().sub(pw).normalize(); }
@@ -1701,7 +1737,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       L.rope.rope.hosts[0] = host;
       if (L.attached?.length) { L.attached = []; applyPose(L.a, lyingPose(start, start.clone().add(new THREE.Vector3(0, 0, 1)))); } // a replay starts from the mat
     } else {
+      const sock = leadSocket(host, pin); if (sock) { lead = host.userData.lead; at = sock; } // a servo: the jumper goes into the plug on its lead, flat on the mat
       const key = `${sc.from || ''}>${sc.target}`; L = lessonFor(key, 1);
+      if (lead && !L.a.userData.pin) { const pm = new THREE.Mesh(new THREE.BoxGeometry(0.00064, PIN_LEN, 0.00064), M.gold); pm.position.y = -PIN_LEN / 2; pm.castShadow = true; L.a.add(pm); L.a.userData.pin = pm; } // this end is male
       const [fid, fpin] = String(sc.from || '').split(':'), fh = fid && drawn(fid); start = fh && fpin ? anchorOf(fh, fpin) : null;
       if (!start) start = at.clone().add(new THREE.Vector3(-0.06, 0, 0.05)).setY(0);
       if (fh && fpin) { L.b ||= housing(1); applyPose(L.b, femaleOn(fh, start, null, 1)); L.b.visible = true; attach(L, L.b, fh); }
@@ -1712,15 +1750,17 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
       const gap = start.distanceTo(at), length = gap > 0.18 ? gap * 1.1 : 0.2;
       if (!L.rope) {
         const fromEnd = L.b ? housingEnd(L.b) : (() => { const p = start.clone().setY(WIRE_R), d = new THREE.Vector3(-1, 0, 0); return () => ({ p, d }); })();
-        newRope(L, { ends: [housingEnd(L.a), fromEnd], hosts: [host, fh || null], colours: [pinColour(pin)], length, seed: lessons.size + 1 });
+        const col = wireColour(wireHint) ?? pinColour(pin); takeLoose(col); // the wire the maker was told to pick up leaves the pile
+        newRope(L, { ends: [housingEnd(L.a), fromEnd], hosts: [lead ? null : host, fh || null], colours: [col], length, seed: lessons.size + 1 });
       }
       layRope(L.rope);
     }
-    const final = femaleOn(host, at, along, n), side = handSide(W.az + viewer.az + user.az);
-    if (instant) { applyPose(L.a, final); attach(L, L.a, host); layRope(L.rope); return; } // skipped: the wire is simply there, at rest
+    const seatOn = lead ? lead.a : host, mouth = lead && new THREE.Vector3(0, -1, 0).transformDirection(lead.a.matrixWorld);
+    const final = lead ? lyingPose(at.clone().addScaledVector(mouth, 0.0015), at) : femaleOn(host, at, along, n), side = handSide(W.az + viewer.az + user.az);
+    if (instant) { applyPose(L.a, final); attach(L, L.a, seatOn); layRope(L.rope); return; } // skipped: the wire is simply there, at rest
     macroTarget = 0; await shoot(handShot([at, L.a.getWorldPosition(new THREE.Vector3()), start], side), reduced ? 0 : 1.8, { stagger: 0.15 });
     await handCarry('plug', L.a, final, side);
-    attach(L, L.a, host);
+    attach(L, L.a, seatOn);
     container.dispatchEvent(new CustomEvent('twin:seat', { detail: { part: 'jumper' } }));
   }
   function landing(o, at, action, host) { // where a carried library part ends: a jumper's tip in the pin, else its foot on the spot

@@ -3284,6 +3284,7 @@
  },
  {
   "id": "sg90",
+ "front": [0, 0, -1],
   "name": "TowerPro SG90 9 g micro servo",
   "category": "actuator",
   "units": "m",
