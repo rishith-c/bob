@@ -401,10 +401,14 @@ async function startCamera() {
   const request = ++cameraRevision;
   let acquired;
   try {
-    const id = $('cam-pick').value;
-    acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-      ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 3840 }, height: { ideal: 2160 },
+    // Before the first grant the picker has no ids yet: open the camera used last time (the overhead one), not the
+    // laptop's own, and fall back to the default if that camera is gone.
+    let id = $('cam-pick').value;
+    if (!id) { try { id = localStorage.cam || ''; } catch { /* default camera */ } }
+    const open = (dev) => navigator.mediaDevices.getUserMedia({ audio: false, video: {
+      ...(dev ? { deviceId: { exact: dev } } : {}), width: { ideal: 3840 }, height: { ideal: 2160 },
     } });
+    try { acquired = await open(id); } catch (e) { if (!id || $('cam-pick').value) throw e; acquired = await open(''); }
     if (request !== cameraRevision) {
       acquired.getTracks().forEach((t) => t.stop());
       return;
@@ -549,6 +553,7 @@ async function listCameras(activeId) {
     if (stream && !savedChoice && external && activeId !== external.deviceId) {
       stopCamera();
       $('cam-pick').value = external.deviceId;
+      try { localStorage.cam = external.deviceId; } catch { /* storage may be disabled */ }   // next launch opens it first
       await startCamera();
     }
     render();
