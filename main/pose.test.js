@@ -153,3 +153,13 @@ test('scale comes only from a part whose outline has its real shape', () => {
   const board = scene({ cx: 700, cy: 350, long: 170, short: 112, deg: 0 });
   assert.ok(refine(board, [{ id: 'raspberry-pi-4', x: 0.55, y: 0.5, angle: 0 }]).scale?.mmPerFrameWidth > 0);
 });
+
+test('a big part cut off by its first window grows into its real box instead of being dropped', () => {
+  const big = [180, 150, 200, 50];                       // 0.31 of the frame wide; the rough hint says 0.12
+  const frame = bench([big]);
+  let seen = refine(frame, [{ id: 'l298n', x: 280 / 640, y: 175 / 360, angle: 90, w: 0.12, h: 0.05 }]).seen;
+  assert.strictEqual(seen[0].clipped, true, 'the first window cuts it off');
+  for (let i = 0; i < 6; i++) seen = refine(frame, seen).seen;
+  assert.strictEqual(seen[0].measured, true, 'still measured on a still frame');
+  assert.ok(Math.abs(seen[0].w - 200 / 640) < 0.01, `long side ${seen[0].w}`);
+});

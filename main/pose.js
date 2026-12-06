@@ -96,10 +96,10 @@ function measure(bmp, part, { alone = false } = {}) {
   }
   if (bestSize < 40 || bestSize > 0.7 * gw * gh) return null;
   // alone: the blob must stand clear of the window's edge (a part with an arm on it runs off the window).
-  if (alone) {
-    for (let gx = r; gx < gw - r; gx++) if (label[r * gw + gx] === bestN || label[(gh - 1 - r) * gw + gx] === bestN) return null;
-    for (let gy = r; gy < gh - r; gy++) if (label[gy * gw + r] === bestN || label[gy * gw + gw - 1 - r] === bestN) return null;
-  }
+  let edge = false;   // the blob runs off the window: it was cut off (a big part), or something joined it
+  for (let gx = r; gx < gw - r && !edge; gx++) edge = label[r * gw + gx] === bestN || label[(gh - 1 - r) * gw + gx] === bestN;
+  for (let gy = r; gy < gh - r && !edge; gy++) edge = label[gy * gw + r] === bestN || label[gy * gw + gw - 1 - r] === bestN;
+  if (alone && edge) return null;
 
   // The tightest rectangle around the blob's convex hull: exact for boards and cases, whatever is printed on them.
   // The hull only needs the first and last cell of the blob in each row.
@@ -149,7 +149,7 @@ function measure(bmp, part, { alone = false } = {}) {
   angle = ((angle % 360) + 360) % 360;
   if (angle > 180) angle -= 360;
 
-  return { x: cx / W, y: cy / H, angle: Math.round(angle * 10) / 10, w: long / W, h: short / W, measured: true };
+  return { x: cx / W, y: cy / H, angle: Math.round(angle * 10) / 10, w: long / W, h: short / W, measured: true, ...(edge && { clipped: true }) };
 }
 
 function refine(bmp, seen = []) {
@@ -164,7 +164,9 @@ function refine(bmp, seen = []) {
     if (p.measured !== undefined && p.w && p.h) {
       // Tracking: a rigid part keeps its outline. A blob that grew or shrank is a hand over it, or the part's
       // outline merged with an arm; keep the last pose until it is alone again.
-      if (Math.max(m.w / p.w, p.w / m.w, m.h / p.h, p.h / m.h) > 1.3) return null;
+      // Except a part whose last box was cut off by its window: the next, wider window sees more of it, so it grows.
+      const grew = p.clipped && m.w >= p.w && m.h >= p.h && (m.w > 1.02 * p.w || m.h > 1.02 * p.h);
+      if (!grew && Math.max(m.w / p.w, p.w / m.w, m.h / p.h, p.h / m.h) > 1.3) return null;
       // A nearly square outline has a shaky angle: ease it, and ignore changes too small to be a real turn.
       if (m.h / m.w > 0.87 && Number.isFinite(p.angle)) {
         const d = ((m.angle - p.angle + 540) % 360) - 180;
@@ -172,7 +174,7 @@ function refine(bmp, seen = []) {
       }
       // Hold still: pixel noise on a part nobody is touching must not make the twin shiver.
       const turn = Number.isFinite(p.angle) ? Math.abs(((m.angle - p.angle + 540) % 360) - 180) : 99;
-      if (p.measured && gap(m, p) < 0.0016 && turn < 1.5) { m.x = p.x; m.y = p.y; m.angle = p.angle; m.w = p.w; m.h = p.h; }
+      if (!grew && p.measured && gap(m, p) < 0.0016 && turn < 1.5) { m.x = p.x; m.y = p.y; m.angle = p.angle; m.w = p.w; m.h = p.h; }
     }
     return m;
   });
@@ -183,7 +185,7 @@ function refine(bmp, seen = []) {
     found[gap(a, seen[i]) > gap(b, seen[j]) ? i : j] = null;
   }
   const out = seen.map((p, i) => {
-    if (found[i]) { const { lost, ...rest } = p; return { ...rest, ...found[i] }; }
+    if (found[i]) { const { lost, clipped, ...rest } = p; return { ...rest, ...found[i] }; }
     // Not found this time: the pose is the last known one; lost counts the ticks since it was last measured.
     return p.measured === undefined ? p : { ...p, measured: false, lost: (p.lost || 0) + 1 };
   });
