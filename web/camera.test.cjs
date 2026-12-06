@@ -538,6 +538,23 @@ test('automatic camera checks: a clear look moves Bob on by himself, an unsure l
   assert.equal(unsure.elements.get('step').textContent, instruction);
 });
 
+test('a hands-free check that timed out is not reused: Next takes a fresh look', async () => {
+  let deadline = null, calls = 0;
+  const app = await page({
+    setTimeout: (fn, ms) => { if (ms === 25000) deadline = fn; return 0; },
+    look: () => { calls++; return calls === 1 ? new Promise(() => {})
+      : Promise.resolve({ seen: 'Both bracket holes are visible.', confident: true, ask: '', simulated: false }); } });
+  await app.run('toggleCamera()');
+  app.run('setPhase("build"); i = 2; stopSpeaking(); render()');
+  const auto = app.run('autoCheck()');
+  await new Promise((r) => setImmediate(r));
+  deadline();
+  await auto;
+  assert.equal(app.run('i'), 2);
+  await app.run('nextStep()');
+  assert.equal(calls, 2, 'Next looked again instead of reusing the timed-out check');
+  assert.equal(app.run('i'), 3);
+});
 
 test('inventory and preflight use library names, with readable unknown-part ids', async () => {
   const app = await page({ fetch: async () => ({ ok: true, json: async () => [

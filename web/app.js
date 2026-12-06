@@ -1196,7 +1196,7 @@ async function autoCheck() {
   let pass = false;
   try {
     const r = await lookAtWorkbench();
-    if (r && current()) autoSeen = { step, revision, r };   // Next uses this look instead of taking another
+    if (r && !r.timedOut && current()) autoSeen = { step, revision, r };   // Next uses this look instead of taking another (a timed-out one gets a fresh look)
     if (!current() || !r || r.simulated) return;
     if (r.confident && !r.ask) {
       $('seen').textContent = r.seen || '';
