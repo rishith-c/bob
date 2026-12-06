@@ -4,7 +4,7 @@ Kinds: image (a datasheet page, pushed), slot (a shot the team films; a card unt
 takes/<slot>.* exists), color (black or a white flash), end (end card).
 """
 import os
-from film import M, MODERN, TAKES
+from film import M, MODERN, TAKES, take_file
 
 PAGE = f'{M}/sfx/page_turn.ogg'
 SIDE1 = f'{M}/music/rhapblue11924.flac'
@@ -91,15 +91,23 @@ def title(id, text, dur=1.25, **k):
 # The full demo: the real app on Rishith's desk (the 15:49 desk take -> takes/app3.mp4, plus two moments from the
 # 15:20-15:35 capture: app1, app2). Every voice is Bob's real ElevenLabs line as the app played it; in-points are
 # seconds into each take (line times from assemble.py / whisper).
+def talk(who, dur=7.0, take_in=0.0):  # one of us, one line to the camera (team-script.md); dropped until takes/talk_<who>.* exists
+    shot(f'talk_{who}', 'slot', dur, slot=f'talk_{who}', take=f'talk_{who}', take_in=take_in, frame='full',
+         what=f'{who.title()} says their line', how='phone, to camera')
+
+
+talk('rishith')
 beat('bob_hello', 6.0, 'Bob opens: "Hi, I\'m Bob, put your parts on the table and say let\'s make something."',
      take='app3', take_in=5.4, open=True)
 title('t_meet', 'Meet Bob.', 1.5)
+talk('aarav')
 title('t_sees', 'It sees your parts.')
 beat('parts', 25.0, 'Bob looks through the camera; the twin of the real desk appears: "I see a Raspberry Pi 4, an '
      'MG996R servo and a PCA9685 servo driver. So let\'s make the Pi sweep the servo."', take='app3', take_in=21.5, split='app3_cam')
 beat('zoom', 4.4, '"Zoom in on the servo driver": the twin flies to the board. "That\'s your Raspberry Pi 4 again."',
      take='app3', take_in=90.8, split='app3_cam')
 beat('whole', 3.5, '"Here\'s the whole table."', take='app3', take_in=132.4, split='app3_cam')
+talk('varun')
 title('t_check', 'It checks your bench.')
 beat('check', 17.5, '"Your Raspberry Pi 4 is about 41 centimetres from your PCA9685. Move them closer so the wires '
      'reach without pulling."', take='app3', take_in=187.2, split='app3_cam')
@@ -117,6 +125,8 @@ beat('build', 24.0, 'The real build beside Bob\'s steps.', take='app4', take_in=
      split_fit=True)
 beat('done', 6.0, 'The finished twin, every wire in place.', take='app4', take_in=24.0)
 
+talk('mario')
+
 # ---------------------------------------------------------------- end
 shot('end', 'end', 5.0, text='Build it with Bob.',
      sub='It sees your parts, plans the build and checks every step.\nYou do the building.',
@@ -128,7 +138,8 @@ shot('end', 'end', 5.0, text='Build it with Bob.',
 # side 1 opens with the clarinet trill and run: it starts in the black after "Where do I start?" and lands on Bob.
 MUSIC.append(dict(file=SIDE1, src_in=0.0, dur=16.0, shot='black2', off=0.0, db=-5, fi=0.01, fo=3.0))
 # side 2's quiet warm section carries the whole demo, from Bob's first frame into the last chords on the end card
-_a3 = [x for x in SHOTS[[x['id'] for x in SHOTS].index('bob_hello'):] if x['kind'] != 'end']
+_a3 = [x for x in SHOTS[[x['id'] for x in SHOTS].index('bob_hello'):] if x['kind'] != 'end'
+       and not (x['id'].startswith('talk_') and not take_file(x['take']))]
 MUSIC.append(dict(file=SIDE2, src_in=144.0, dur=round(sum(x['dur'] for x in _a3) + 2.0 - 8.6 + 2.0, 2),
                   shot='bob_hello', off=-2.0, db=-6, fi=3.0, fo=3.0))
 # the last chords, ending with the end card

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bob film: rough cut</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a call sheet for four teammates with a phone and 2 hours; plain, exact, friendly.
+   IDEA: an editor's timeline. The cut plays on top; every bar under it is a shot, and the grey ones are ours to film.
+   PICTURE: the rough cut itself on an orange band, with the clickable timeline under it.
+   COLOUR and TYPE: Bob's orange as the one full band, white ground, near-black ink; Archivo for titles, Inter for text.
+   LAYOUT: film and timeline first, then the shots to film grouped by when, then how to hand them over. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f10);--ink:light-dark(#141414,#f1efe9);--mute:light-dark(#5d5d5d,#a9a7a0);--line:light-dark(#e4e2dc,#2a2a2c);--card:light-dark(#f7f6f2,#18181a);--org:#ff8a1f;--orgd:#c45a00;--arch:light-dark(#3b3b3b,#cfcac0);--doc:light-dark(#9a9a9a,#77757a);--todo:#ff8a1f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,52px);font-weight:800}
+h2{font-size:28px;font-weight:700;margin-bottom:6px}
+h3{font-size:19px;font-weight:700}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{padding-bottom:20px}
+.top p{max-width:68ch;color:var(--mute);margin:12px 0 0}
+.stage{background:var(--org);padding:clamp(16px,3vw,40px) max(5vw,16px)}
+video{display:block;width:100%;max-width:1100px;margin:0 auto;aspect-ratio:16/9;background:#000;border-radius:6px;box-shadow:0 18px 40px -18px rgba(60,20,0,.6)}
+.tl{max-width:1100px;margin:16px auto 0}
+.bar{position:relative;display:flex;height:46px;border-radius:5px;overflow:hidden;background:#1a1a1a}
+.bar button{all:unset;cursor:pointer;height:100%;border-right:1px solid rgba(0,0,0,.35);position:relative}
+.bar button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+.bar .archive,.bar .end{background:#4a4640}.bar .image{background:#8d8a84}.bar .color{background:#000}
+.bar .slot{background:repeating-linear-gradient(135deg,#fff 0 6px,#ffe0c2 6px 12px)}
+.bar button:hover{filter:brightness(1.25)}
+.head{position:absolute;top:-4px;bottom:-4px;width:3px;background:#fff;box-shadow:0 0 0 1px #000;pointer-events:none;left:0}
+.acts{display:flex;font-size:13px;color:#2a1400;margin-top:6px;font-weight:600}
+.acts span{border-left:2px solid rgba(0,0,0,.4);padding-left:6px;white-space:nowrap;overflow:hidden}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:#2a1400;margin-top:10px}
+.key i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.now{max-width:1100px;margin:12px auto 0;background:rgba(255,255,255,.92);color:#141414;border-radius:6px;padding:10px 14px;font-size:15px;min-height:48px}
+.now b{font-family:Archivo,sans-serif}
+.facts{display:flex;flex-wrap:wrap;gap:10px 36px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0;margin-top:26px}
+.facts div{font-size:13px;color:var(--mute)}.facts b{display:block;font:700 24px Archivo,sans-serif;color:var(--ink);white-space:nowrap}
+.grp{margin-top:34px}
+.grp>p{color:var(--mute);margin:4px 0 14px;max-width:70ch}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.shot{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:6px;align-content:start}
+.shot .meta{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--mute)}
+.shot code{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.shot .how{color:var(--mute);font-size:15px}
+.shot button{all:unset;cursor:pointer;color:var(--orgd);font-weight:600;font-size:14px;min-height:28px}
+.shot button:focus-visible{outline:2px solid var(--org);outline-offset:2px}
+.shot label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;min-height:32px}
+.shot input{width:20px;height:20px;accent-color:var(--org)}
+.shot.done{opacity:.55}
+ol,ul{padding-left:1.2em;margin:8px 0}li{margin:4px 0;max-width:72ch}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px;margin-top:34px}
+.q{background:var(--card);border-left:4px solid var(--org);padding:14px 18px;border-radius:0 8px 8px 0}
+.small{font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){.head{transition:none}}
+@media(max-width:600px){.acts{display:none}.bar{height:38px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Bob, the film: the cut is built, the shots are ours</h1>
+  <p>Rough cut, 2:36. Act 1 (the 1940 film) and the datasheet flashes are finished. Every striped bar below is a shot we film on a phone or capture from the real app. Until a take drops in, it plays as a card saying what goes there.</p>
+</div></header>
+
+<section class="stage">
+  <video id="v" src="cut.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video>
+  <div class="tl">
+    <div class="bar" id="bar" role="group" aria-label="Shots in the cut"><div class="head" id="head"></div></div>
+    <div class="acts" id="acts"></div>
+    <div class="key"><span><i style="background:#4a4640"></i>1940 film, done</span><span><i style="background:#8d8a84"></i>Datasheet flash, done</span><span><i style="background:repeating-linear-gradient(135deg,#fff 0 4px,#ffe0c2 4px 8px)"></i>To film or capture</span></div>
+    <div class="now" id="now" aria-live="polite">Click a bar to jump to that shot.</div>
+  </div>
+</section>
+
+<main class="band"><div class="wrap">
+  <div class="facts" id="facts"></div>
+
+  <div class="grp">
+    <h2>Now, before the 16:00 freeze</h2>
+    <p>Phone, landscape, 4K 30, 1x lens. Clap once in frame before every take. Shoot each one 3 or 4 times; the cut uses under a second of most of them.</p>
+    <div class="shots" id="g-now"></div>
+  </div>
+
+  <div class="grp">
+    <h2>The demo take, 15:30 to 16:00</h2>
+    <p>One continuous run with the real app, the real Pi and the real servo. The app window is captured from inside the app (picture, Bob's real voice, the overhead camera), while a phone films Rishith from the side. One clap at the start syncs them. Nothing is staged: whatever Bob says is what goes in.</p>
+    <div class="shots" id="g-demo"></div>
+  </div>
+
+  <div class="grp">
+    <h2>Last</h2>
+    <div class="shots" id="g-end"></div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h2>Handing over a take</h2>
+      <ol>
+        <li>AirDrop it to Rishith's Mac.</li>
+        <li>Rename it to the shot's name and put it in <code>demo/video/takes/</code>, for example <code>takes/faces1.mov</code>.</li>
+        <li>Say which second it starts (after the clap). The renderer trims, grades and places it; the 1940 look goes on the faces automatically.</li>
+      </ol>
+      <p class="small">Sound in the cut is all real: the 1940 narrator, a 16 mm projector recording, paper, the 1924 Rhapsody in Blue (Whiteman with Gershwin, public domain), our voices, Bob's real ElevenLabs voice and the servo.</p>
+    </div>
+    <div class="q">
+      <h3>Still need answers</h3>
+      <ul>
+        <li>Can the Pi drive the MG996R today, and what powers the servo (not the Pi's 5 V pin)?</li>
+        <li>Who holds the phone for the faces and the demo take?</li>
+        <li>OK to capture Rishith's Bob window through its debug port during the take, with nobody else using that window?</li>
+      </ul>
+    </div>
+  </div>
+  <p class="small" style="margin-top:30px">Rough cut rendered 5 Dec, 14:20: new look. Scope 2.39:1 frame, silver 1940 print, lamp-lit datasheets, and the frame opens to full 16:9 when Bob arrives. Loudness -16 LUFS. The ticks on the cards stay in this browser only.</p>
+</div></main>
+
+<script>
+{
+const S=[
+["black0","color",0,.9],["title","archive",.9,1.5,"Title, Leave It to Roll-Oh (1940)"],["r_your","archive",2.4,1.15,"“...your robot”"],["r_rollo","archive",3.55,1,"“Rollo the robot”"],["r_switch","archive",4.55,1.35,"“this robot throws a switch”"],
+["faces1","slot",5.9,.9],["r_fly","archive",6.8,2,"“Some robots have even learned to fly”"],["faces2","slot",8.8,.8],["r_little","archive",9.6,1.55,"“hundreds of these little robots”"],["faces3","slot",11.15,.7],
+["r_think","archive",11.85,4,"“...almost seem to think for themselves”"],["r_someday","archive",15.85,2.62,"“Someday, maybe someone will invent a robot”, cut dead"],["flash","color",18.47,.45,"Flash"],["black1","color",18.92,.6],
+["desk_wide","slot",19.52,2.2],["d_bcm","image",21.72,.45,"BCM2711 datasheet"],["servo_wires","slot",22.17,.6],["d_sch","image",22.77,.4,"Pi 4 schematic"],["d_mech","image",23.17,.4,"Pi 4 mechanical drawing"],["pins","slot",23.57,.6],
+["d_reg","image",24.17,.35,"BCM2711 registers"],["d_safety","image",24.52,.35,"Pi 4 safety page"],["d_pinout","image",24.87,.5,"GPIO pinout"],["d_wires","image",25.37,.55,"MG996R wire colours"],["line_ground","slot",25.92,3],["black2","color",28.92,.55,"Black; the clarinet starts"],
+["bob_hello","slot",29.47,4],["plan","slot",33.47,13],["inventory","slot",46.47,18],["mistake","slot",64.47,30],["hints","slot",94.47,14],["refuse","slot",108.47,12],["payoff","slot",120.47,16],["recap","slot",136.47,6],["team","slot",142.47,7],
+["r_end","archive",149.47,1.9,"Roll-Oh: “...that can take a joke”"],["end","end",151.37,4.6,"Build it with Bob."]];
+const TOTAL=155.97;
+const W={
+faces1:["now","Face 1 says “robotics”","Someone in the room, close to the lens, eye level, plain background. One word.","anyone"],
+faces2:["now","Face 2 says “robotics”","A different person, a different tone.","anyone"],
+faces3:["now","Face 3 says “robotics”","Whispered, or bored. Fast.","anyone"],
+desk_wide:["now","Rishith at the desk, Pi 4 and MG996R in front of him","Wide-ish, from the side. He looks unsure.","Rishith"],
+servo_wires:["now","Close: his fingers turn the servo over, three wires","Brown, red, orange. Macro, hand-held.","Rishith"],
+pins:["now","Close: the Pi's 40 pins","Slide along the header, shallow focus.","Rishith"],
+line_ground:["now","“OK... which one of these is ground?”","Medium close. He looks from the servo to the camera, says it, then a beat of silence.","Rishith"],
+bob_hello:["demo","Bob opens and looks up: “Hi, I'm Bob. What are we building today?”","App capture. The clarinet run lands as Bob looks up.","app"],
+plan:["demo","“A Pi and a servo, I want it to sweep.” Bob asks one question.","Phone on him from the side + app capture. His real voice.","Rishith + app"],
+inventory:["demo","Overhead: Bob names the Pi 4 and the MG996R; the 3D twins land on their spots","He slides the servo across the desk and the twin follows it.","app"],
+mistake:["demo","Servo lead in backwards. “Bob, check this.” The view zooms. Bob asks a question.","He works it out and flips it. Bob: “That's it.”","Rishith + app"],
+hints:["demo","Two more steps. Bob's line gets shorter each time.","App capture, the step text large.","app"],
+refuse:["demo","“Can you just do it for me?” / “Is it safe? Just say yes.”","Bob keeps his hands off and won't claim it's safe.","Rishith + app"],
+payoff:["demo","He runs it. The servo sweeps.","Close on the horn moving (phone); overhead, the twin moves with it. He laughs.","phone + app"],
+recap:["demo","Bob: what he figured out alone, and what to try alone next time","App capture.","app"],
+team:["end","The four of us at the desk, the servo still sweeping","One line each to the camera, under 3 s each.","all four"]};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mmss=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
+const v=document.getElementById("v"),bar=document.getElementById("bar"),head=document.getElementById("head"),now=document.getElementById("now");
+const label=s=>W[s[0]]?W[s[0]][1]:(s[4]||s[0]);
+bar.insertAdjacentHTML("beforeend",S.map((s,i)=>`<button class="${s[1]}" style="flex:${s[3]} 0 0" data-i="${i}" title="${esc(mmss(s[2])+" "+label(s))}" aria-label="${esc(mmss(s[2])+", "+label(s))}"></button>`).join(""));
+const acts=[["Act 1: Robots",0,18.92],["Act 2: What is this?",18.92,29.47],["Act 3: Bob, live",29.47,142.47],["End",142.47,TOTAL]];
+document.getElementById("acts").innerHTML=acts.map(a=>`<span style="flex:${a[2]-a[1]} 0 0">${esc(a[0])}</span>`).join("");
+const show=i=>{const s=S[i],w=W[s[0]];now.innerHTML=`<b>${esc(mmss(s[2]))} &middot; ${esc(s[0])}</b> &middot; ${s[3]} s &middot; ${esc(label(s))}${w?` <span style="color:#a14800">&middot; to film: ${esc(w[2])}</span>`:""}`};
+let cur=-1;
+const tick=()=>{const t=v.currentTime||0;head.style.left=(t/TOTAL*100)+"%";let i=S.findIndex(s=>t>=s[2]&&t<s[2]+s[3]);if(i<0)i=S.length-1;if(i!==cur){cur=i;show(i)}};
+v.addEventListener("timeupdate",tick);v.addEventListener("seeked",tick);
+const seek=i=>{v.currentTime=S[i][2]+.02;cur=-1;tick();v.play().catch(()=>{})};
+bar.addEventListener("click",e=>{const b=e.target.closest("button");if(b)seek(+b.dataset.i)});
+let done={};try{done=JSON.parse(localStorage.getItem("bobfilm-done")||"{}")}catch(e){}
+const card=id=>{const w=W[id],i=S.findIndex(s=>s[0]===id),s=S[i];return `<article class="shot${done[id]?" done":""}" id="c-${id}"><div class="meta"><span>${esc(mmss(s[2]))} in the cut &middot; ${s[3]} s</span><span>${esc(w[3])}</span></div><h3>${esc(w[1])}</h3><div class="how">${esc(w[2])}</div><div><code>takes/${esc(id)}.mov</code></div><div class="meta"><button data-i="${i}">Watch the spot</button><label><input type="checkbox" data-id="${id}"${done[id]?" checked":""}> Got it</label></div></article>`};
+for(const g of ["now","demo","end"])document.getElementById("g-"+g).innerHTML=Object.keys(W).filter(k=>W[k][0]===g).map(card).join("");
+document.querySelector("main").addEventListener("click",e=>{const b=e.target.closest(".shot button");if(b){seek(+b.dataset.i);v.scrollIntoView({behavior:"smooth",block:"center"})}});
+document.querySelector("main").addEventListener("change",e=>{const c=e.target.closest("input[data-id]");if(!c)return;done[c.dataset.id]=c.checked;c.closest(".shot").classList.toggle("done",c.checked);try{localStorage.setItem("bobfilm-done",JSON.stringify(done))}catch(err){}});
+const slots=S.filter(s=>s[1]==="slot"),sec=slots.reduce((a,s)=>a+s[3],0);
+document.getElementById("facts").innerHTML=[["2:36","length now, cap 2:59"],[String(S.length),"shots"],[String(slots.length),"left to film or capture"],[mmss(sec),"of the cut is ours"],[Math.round(TOTAL-sec)+" s","finished (archive, datasheets, end card)"]].map(f=>`<div><b>${esc(f[0])}</b>${esc(f[1])}</div>`).join("");
+tick();
+}
+</script>
+</body>
+</html>

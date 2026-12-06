@@ -247,9 +247,9 @@ def render_slot(s, out):
             # split screen: the real desk (overhead camera, left half) beside Bob's screen (right half), same clock
             cam = take_file(s['split'])
             fc = (f"[0]fps={FPS},scale={W}:{H}:flags=lanczos,crop={W // 2}:{H}:{W // 4}:0[app];"
-                  f"[1]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},"
-                  f"crop={W // 2}:{H}:{W // 4}:0[desk];[desk][app]hstack=2,drawbox=x={W // 2 - 1}:y=0:w=2:h={H}:"
-                  f"color=black:t=fill,format=yuv420p[v]")
+                  f"[1]fps={FPS},scale={W // 2}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                  f"crop={W // 2}:{H}[desk];[desk][app]hstack=2,drawbox=x={W // 2 - 1}:y=0:w=2:h={H}:"
+                  f"color=black:t=fill,setsar=1,format=yuv420p[v]")
             ti = str(s.get('take_in', 0))
             si = str(s.get('split_in', s.get('take_in', 0)))
             if s.get('split_fit'):   # a phone clip of the real build: play all of it, sped up or slowed to fill d
