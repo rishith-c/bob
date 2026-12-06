@@ -1114,23 +1114,105 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   // axis along x with the antenna at +x and the USB socket at -x. Pin rows are 25.4 mm apart at 2.54 mm pitch.
   const ESP = { l: 0.0515, w: 0.028, t: 0.0016, y: 0.0085, row: 0.0127, pin: (k) => (7 - k) * 0.00254 };
   function esp32Model() {
-    const g = new THREE.Group(), top = ESP.y + ESP.t, box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
-    const pcb = new THREE.MeshPhysicalMaterial({ color: 0x16181b, roughness: 0.55, specularIntensity: 0.25 });
-    const silk = new THREE.MeshBasicMaterial({ color: 0xe9ebec, toneMapped: false });
-    box(ESP.l, ESP.t, ESP.w, pcb, 0, ESP.y + ESP.t / 2, 0);
-    for (const z of [-ESP.row, ESP.row]) {
-      box(15 * 0.00254, 0.0025, 0.00254, M.header, 0, ESP.y - 0.00125, z);                        // the header's plastic strip
-      for (let k = 0; k < 15; k++) { box(0.00064, ESP.y, 0.00064, M.gold, ESP.pin(k), ESP.y / 2, z); box(0.0011, 0.0005, 0.0011, M.tin, ESP.pin(k), top + 0.00025, z); }
+    const g = new THREE.Group(), T = ESP.y + ESP.t, mmm = (v) => v / 1000, PX = 40;          // canvas pixels per millimetre
+    const LEFT = ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
+    const RIGHT = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3'];
+    const tex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+    const canvas = (wmm, dmm) => { const c = document.createElement('canvas'); c.width = Math.round(wmm * PX); c.height = Math.round(dmm * PX); return c; };
+    // everything below is placed in millimetres: x along the board (antenna at +x), z across it, y0 = height above the board
+    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(mmm(x), y, mmm(z)); g.add(m); return m; };
+    const box = (w, h, d, mat, x, z, y0 = 0) => add(new THREE.BoxGeometry(mmm(w), mmm(h), mmm(d)), mat, x, T + mmm(y0 + h / 2), z);
+    const plate = (c, wmm, dmm, x, z, y0, mat) => { const m = add(new THREE.PlaneGeometry(mmm(wmm), mmm(dmm)).rotateX(-Math.PI / 2), mat, x, T + mmm(y0), z); m.renderOrder = 1; return m; };
+    const mat = (o) => new THREE.MeshPhysicalMaterial(o);
+    const mask = mat({ color: 0x101214, roughness: 0.6, specularIntensity: 0.25 }), chip = mat({ color: 0x141517, roughness: 0.42, specularIntensity: 0.4 });
+    const tin = M.tin, gold = M.gold, steel = M.steel, plastic = M.header;
+    const cer = mat({ color: 0xb49a70, roughness: 0.65 }), tant = mat({ color: 0xd29a2c, roughness: 0.5 }), brown = mat({ color: 0x5a3a16, roughness: 0.6 });
+
+    // --- the board: rounded corners, four mounting holes, printed top (traces, pads, white silk labels)
+    const L = 51.5, W = 28, R = 1.4, hole = [[-23.4, -11.3], [-23.4, 11.3], [23.4, -11.3], [23.4, 11.3]];
+    const sh = new THREE.Shape(); sh.moveTo(-L / 2 + R, -W / 2); sh.lineTo(L / 2 - R, -W / 2); sh.absarc(L / 2 - R, -W / 2 + R, R, -Math.PI / 2, 0); sh.lineTo(L / 2, W / 2 - R);
+    sh.absarc(L / 2 - R, W / 2 - R, R, 0, Math.PI / 2); sh.lineTo(-L / 2 + R, W / 2); sh.absarc(-L / 2 + R, W / 2 - R, R, Math.PI / 2, Math.PI); sh.lineTo(-L / 2, -W / 2 + R); sh.absarc(-L / 2 + R, -W / 2 + R, R, Math.PI, 1.5 * Math.PI);
+    for (const [hx, hz] of hole) { const h = new THREE.Path(); h.absarc(hx, -hz, 1.5, 0, Math.PI * 2, true); sh.holes.push(h); }
+    const body = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: ESP.t * 1000, bevelEnabled: false, curveSegments: 20 }).rotateX(-Math.PI / 2).scale(0.001, 0.001, 0.001), mask);
+    body.position.y = ESP.y - 0.00001; g.add(body);
+    const c = canvas(L, W), x = c.getContext('2d'), X = (v) => (v + L / 2) * PX, Z = (v) => (v + W / 2) * PX;
+    x.beginPath(); x.roundRect(0, 0, c.width, c.height, R * PX); x.clip();                 // the print stops at the rounded corners
+    x.fillStyle = '#131518'; x.fillRect(0, 0, c.width, c.height);
+    x.strokeStyle = '#1e2329'; x.lineCap = 'round'; x.lineJoin = 'round';                 // copper under the mask: a shade lighter
+    for (let k = 0; k < 15; k++) for (const s of [-1, 1]) {
+      const px = (7 - k) * 2.54, tx = k < 8 ? 2 + k * 1.27 : px, w = k % 3 === 0 ? 0.42 : 0.24;
+      x.lineWidth = w * PX; x.beginPath(); x.moveTo(X(px), Z(s * 12.7)); x.lineTo(X(px), Z(s * 11.2)); x.lineTo(X(tx), Z(s * 9.9)); if (k < 8) x.lineTo(X(tx), Z(s * 9.1)); else x.lineTo(X(tx + s * 1.2), Z(s * 7.4)); x.stroke();
     }
-    box(0.0255, 0.0008, 0.018, pcb, 0.0125, top + 0.0004, 0);                                       // the WROOM module's own board
-    box(0.0176, 0.0023, 0.0158, M.steel, 0.0095, top + 0.0008 + 0.00115, 0);                        // its shield can
-    box(0.0058, 0.00012, 0.0150, M.gold, 0.0222, top + 0.00086, 0);                                 // antenna trace
-    box(0.0075, 0.0032, 0.0090, M.steel, -0.0225, top + 0.0016, 0);                                 // USB socket
-    for (const z of [-0.0085, 0.0085]) { box(0.0042, 0.0016, 0.0032, M.steel, -0.0215, top + 0.0008, z); box(0.0016, 0.0009, 0.0016, M.black, -0.0215, top + 0.00195, z); }  // EN and BOOT
-    box(0.0065, 0.0017, 0.0035, M.black, -0.0115, top + 0.00085, 0.0045);                           // regulator
-    box(0.0045, 0.0014, 0.0045, M.black, -0.0115, top + 0.0007, -0.0045);                           // USB serial chip
-    box(0.0016, 0.0006, 0.0008, new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false }), -0.004, top + 0.0003, 0.0088);  // power LED
-    for (const z of [-ESP.row + 0.0021, ESP.row - 0.0021]) box(15 * 0.00254, 0.00008, 0.0009, silk, 0, top + 0.00005, z);   // pin label strips
+    x.lineWidth = 0.3 * PX; for (const [x0, z0, x1, z1] of [[-20, -2.6, -15.2, -2.6], [-20, 2.6, -17, 2.6], [-17, 2.6, -17, 4.2], [-9.8, -4.5, -5, -4.5], [-5, -4.5, -2, -7.2], [-10, 4.2, -8.3, 4.2], [-4.6, 4.5, 0.6, 4.5], [-12.5, -7.2, -12.5, -9], [-12.5, -9, -19, -9], [-7.5, -0.3, 0.6, -0.3], [-19.5, 0.9, -19.5, 6.2]]) { x.beginPath(); x.moveTo(X(x0), Z(z0)); x.lineTo(X(x1), Z(z1)); x.stroke(); }
+    x.fillStyle = '#1e2329'; for (const [vx, vz] of [[-15.2, -2.6], [-5, -4.5], [-8.3, 4.2], [-19, -9], [-2, 7.6], [-3.2, -1.8], [-16.4, 7.6], [-9.2, 8.4], [-19.5, 6.2]]) { x.beginPath(); x.arc(X(vx), Z(vz), 0.32 * PX, 0, 7); x.fill(); }
+    const pad = (cx, cz, w, d, col = '#c9a94f') => { x.fillStyle = col; x.fillRect(X(cx) - w * PX / 2, Z(cz) - d * PX / 2, w * PX, d * PX); };
+    for (let k = 0; k < 15; k++) for (const s of [-1, 1]) {                                // header pads: gold ring, drilled hole
+      const cx = X((7 - k) * 2.54), cz = Z(s * 12.7);
+      x.fillStyle = '#c9a94f'; x.beginPath(); x.arc(cx, cz, 0.9 * PX, 0, 7); x.fill(); x.fillStyle = '#0a0b0c'; x.beginPath(); x.arc(cx, cz, 0.45 * PX, 0, 7); x.fill();
+    }
+    for (let k = 0; k < 14; k++) for (const s of [-1, 1]) pad(2 + k * 1.27, s * 9.25, 0.75, 1.3);   // the module's castellated pads
+    for (let k = 0; k < 10; k++) pad(0.1, -5.715 + k * 1.27, 1.3, 0.75);
+    x.fillStyle = '#eceeee'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `600 ${Math.round(0.82 * PX)}px Helvetica, Arial, sans-serif`;
+    for (let k = 0; k < 15; k++) { x.fillText(LEFT[k], X((7 - k) * 2.54), Z(-10.75)); x.fillText(RIGHT[k], X((7 - k) * 2.54), Z(10.75)); }
+    x.font = `700 ${Math.round(0.95 * PX)}px Helvetica, Arial, sans-serif`; x.fillText('ESP32 DEVKIT V1', X(-13.3), Z(0.15)); x.fillText('EN', X(-22.4), Z(-5.2)); x.fillText('BOOT', X(-22.2), Z(5.2));
+    x.strokeStyle = '#eceeee'; x.lineWidth = 0.12 * PX;                                    // silk outlines round the parts
+    for (const [ox, oz, ow, od] of [[-13.6, 4.6, 7.4, 4.3], [-12.5, -4.6, 5.8, 5.8], [-6.2, 4.6, 4.2, 2.4], [-22.6, -8.3, 5.2, 4], [-22.6, 8.3, 5.2, 4]]) x.strokeRect(X(ox) - ow * PX / 2, Z(oz) - od * PX / 2, ow * PX, od * PX);
+    x.beginPath(); x.moveTo(X(19.4), Z(-9.4)); x.lineTo(X(19.4), Z(9.4)); x.stroke();
+    x.globalCompositeOperation = 'destination-out';                                        // corners and mounting holes are cut out
+    for (const [hx, hz] of hole) { x.beginPath(); x.arc(X(hx), Z(hz), 1.5 * PX, 0, 7); x.fill(); }
+    x.globalCompositeOperation = 'source-over'; x.strokeStyle = '#c9a94f'; x.lineWidth = 0.35 * PX; for (const [hx, hz] of hole) { x.beginPath(); x.arc(X(hx), Z(hz), 1.75 * PX, 0, 7); x.stroke(); }
+    const top = mat({ map: tex(c), roughness: 0.5, specularIntensity: 0.1, alphaTest: 0.5 }); top.name = 'pcb_top';
+    plate(c, L, W, 0, 0, 0.02, top);
+
+    // --- pin headers: a plastic block per pin under the board, a gold square pin through it, a solder cone and pin tip on top
+    const blockG = new THREE.BoxGeometry(mmm(2.44), mmm(2.5), mmm(2.44)), pinG = new THREE.BoxGeometry(mmm(0.64), ESP.y, mmm(0.64)), tipG = new THREE.BoxGeometry(mmm(0.64), mmm(1.5), mmm(0.64));
+    const coneG = new THREE.CylinderGeometry(mmm(0.34), mmm(0.86), mmm(0.75), 14);
+    for (let k = 0; k < 15; k++) for (const s of [-1, 1]) {
+      const px = (7 - k) * 2.54, pz = s * 12.7;
+      add(blockG, plastic, px, ESP.y - mmm(1.25), pz); add(pinG, gold, px, ESP.y / 2, pz); add(coneG, tin, px, T + mmm(0.375), pz); add(tipG, gold, px, T + mmm(0.75), pz);
+    }
+
+    // --- the ESP-WROOM-32 module: its own thin board, gold castellations, the shield can with its etched label, the antenna
+    box(25.5, 0.8, 18, mat({ color: 0x0e1012, roughness: 0.55 }), 13, 0);
+    for (let k = 0; k < 14; k++) for (const s of [-1, 1]) box(0.7, 0.82, 0.45, gold, 2 + k * 1.27, s * 9.0, 0.01);
+    for (let k = 0; k < 10; k++) box(0.45, 0.82, 0.7, gold, 0.27, -5.715 + k * 1.27, 0.01);
+    box(17.6, 2.4, 15.8, mat({ color: 0xc4c7cb, metalness: 1, roughness: 0.34 }), 10.05, 0, 0.8);
+    box(18.0, 0.25, 16.2, mat({ color: 0xb4b7bb, metalness: 1, roughness: 0.4 }), 10.05, 0, 0.8);          // the can's soldered rim
+    const cc = canvas(17.2, 15.4), y = cc.getContext('2d');
+    y.fillStyle = '#c7cacd'; y.fillRect(0, 0, cc.width, cc.height);
+    for (let r = 0; r < cc.height; r += 2) { y.fillStyle = `rgba(${r % 6 ? 255 : 90},${r % 6 ? 255 : 95},${r % 6 ? 255 : 100},${0.03 + 0.03 * ((r * 7919) % 5) / 5})`; y.fillRect(0, r, cc.width, 1); }   // brushed grain
+    y.fillStyle = '#7c8086'; y.textAlign = 'center'; y.textBaseline = 'middle';
+    y.font = `700 ${Math.round(1.9 * PX)}px Helvetica, Arial, sans-serif`; y.fillText('ESP-WROOM-32', cc.width / 2, cc.height * 0.34);
+    y.font = `500 ${Math.round(1.0 * PX)}px Helvetica, Arial, sans-serif`; y.fillText('Wi-Fi 802.11 b/g/n   Bluetooth 4.2', cc.width / 2, cc.height * 0.56); y.fillText('ESP32-D0WDQ6   4 MB flash', cc.width / 2, cc.height * 0.7);
+    y.beginPath(); y.arc(1.3 * PX, cc.height - 1.3 * PX, 0.45 * PX, 0, 7); y.fill();                         // pin 1 dimple
+    plate(cc, 17.2, 15.4, 10.05, 0, 3.205, mat({ map: tex(cc), metalness: 1, roughness: 0.36 }));
+    const ac = canvas(6.2, 18), z = ac.getContext('2d'); z.fillStyle = '#0e1012'; z.fillRect(0, 0, ac.width, ac.height);
+    z.strokeStyle = '#c9a94f'; z.lineWidth = 0.5 * PX; z.lineJoin = 'miter'; z.beginPath(); z.moveTo(0.4 * PX, 16.6 * PX);
+    for (let k = 0; k < 6; k++) { const zz = (16.6 - k * 2.6) * PX, zn = (16.6 - (k + 1) * 2.6) * PX; z.lineTo((k % 2 ? 1.3 : 5.2) * PX, zz); z.lineTo((k % 2 ? 1.3 : 5.2) * PX, zn); }
+    z.lineTo(3.2 * PX, 1.0 * PX); z.stroke(); z.fillStyle = '#c9a94f'; z.fillRect(0.2 * PX, 15.9 * PX, 1.0 * PX, 1.5 * PX);
+    plate(ac, 6.2, 18, 22.6, 0, 0.805, mat({ map: tex(ac), roughness: 0.5, specularIntensity: 0.15 }));
+
+    // --- USB socket: steel shell hanging over the board edge, dark mouth, tongue, two solder tabs
+    box(5.8, 2.7, 7.6, steel, -23.5, 0); box(0.5, 1.75, 6.5, mat({ color: 0x050506, roughness: 0.8 }), -26.2, 0, 0.48); box(1.2, 0.5, 5.2, chip, -25.6, 0, 1.1);
+    for (const s of [-1, 1]) { box(1.9, 0.5, 1.1, tin, -22.2, s * 4.3); box(0.5, 2.7, 0.25, mat({ color: 0xaeb2b7, metalness: 1, roughness: 0.3 }), -24.6, s * 3.85); }
+    // --- EN and BOOT buttons: steel frame, black plunger, four legs
+    for (const s of [-1, 1]) {
+      box(4.2, 1.5, 3.2, steel, -22.6, s * 8.3); const cap = add(new THREE.CylinderGeometry(mmm(0.95), mmm(0.95), mmm(0.6), 24), chip, -22.6, T + mmm(1.8), s * 8.3); cap.castShadow = true;
+      for (const e of [-1, 1]) for (const f of [-1, 1]) box(0.7, 0.35, 0.5, tin, -22.6 + e * 2.35, s * 8.3 + f * 1.05);
+    }
+    // --- 3.3 V regulator (SOT-223): body, wide tab, three legs
+    box(6.5, 1.6, 3.5, chip, -13.6, 4.6); box(3.0, 0.9, 1.7, tin, -13.6, 7.0); for (const e of [-2.3, 0, 2.3]) box(0.75, 0.9, 1.7, tin, -13.6 + e, 2.2);
+    // --- USB to serial chip (QFN): body, pin 1 dot, a row of pads on each side
+    box(5, 0.85, 5, chip, -12.5, -4.6); add(new THREE.CylinderGeometry(mmm(0.28), mmm(0.28), mmm(0.02), 16), mat({ color: 0x55585c, roughness: 0.5 }), -14.4, T + mmm(0.86), -6.5);
+    for (let k = 0; k < 7; k++) for (const s of [-1, 1]) { box(0.28, 0.2, 0.5, tin, -14.0 + k * 0.5, -4.6 + s * 2.6); box(0.5, 0.2, 0.28, tin, -12.5 + s * 2.6, -6.1 + k * 0.5); }
+    // --- two SOT-23 transistors (auto reset), a tantalum capacitor, ceramic capacitors, resistors, two LEDs
+    for (const tz of [-1.4, 1.2]) { box(2.9, 1.0, 1.3, chip, -7.4, tz); for (const e of [-0.95, 0.95]) box(0.45, 0.45, 0.6, tin, -7.4 + e, tz + 0.9); box(0.45, 0.45, 0.6, tin, -7.4, tz - 0.9); }
+    box(3.3, 1.7, 1.7, tant, -6.2, 4.6); box(0.5, 1.72, 1.72, brown, -7.5, 4.6); for (const e of [-1, 1]) box(0.5, 1.0, 1.4, tin, -6.2 + e * 1.75, 4.6);
+    const smd = (cx, cz, along, m, h = 0.5) => { const w = along ? 1.0 : 0.5, d = along ? 0.5 : 1.0; box(w, h, d, m, cx, cz); for (const e of [-1, 1]) box(along ? 0.24 : 0.52, h + 0.02, along ? 0.52 : 0.24, tin, cx + (along ? e * 0.5 : 0), cz + (along ? 0 : e * 0.5)); };
+    for (const [cx, cz, al] of [[-18.2, -8.6, 1], [-16.4, -8.6, 1], [-9.0, -8.2, 1], [-7.3, -8.2, 1], [-17.6, -1.5, 0], [-16.2, -1.5, 0], [-9.6, 8.0, 1], [-3.4, 1.6, 0], [-2.2, 1.6, 0], [-3.0, -3.6, 1]]) smd(cx, cz, al, cer);
+    for (const [cx, cz, al] of [[-18.4, 7.9, 1], [-16.8, 7.9, 1], [-4.4, -6.2, 0], [-3.0, -6.2, 0], [-9.6, 2.0, 0], [-19.2, -1.5, 0], [-2.6, 6.4, 1]]) smd(cx, cz, al, chip, 0.38);
+    const led = (cx, cz, col) => { box(1.6, 0.6, 0.8, mat({ color: 0xf2efe4, roughness: 0.35, emissive: col, emissiveIntensity: 1.6, transmission: 0 }), cx, cz); for (const e of [-1, 1]) box(0.3, 0.62, 0.82, tin, cx + e * 0.8, cz); };
+    led(-5.6, -8.3, 0xff2a1e); led(-5.6, 8.3, 0x2a66ff);
     return g;
   }
   const ESP32 = { id: 'esp32-devkit', aliases: ['esp32', 'esp32-devkit-v1', 'esp32-wroom-32', 'esp32-wroom', 'esp32-dev-board'], make: esp32Model, units: 'm', frame: 'bob',
