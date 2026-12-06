@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const BOARDS = ['arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi'];
+const BOARDS = ['esp32:esp32:esp32', 'arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi'];
 const AVR = ['arduino:avr:mega', 'arduino:avr:uno'];  // a clone with a plain USB serial chip does not say which it is
 const USB_PORT = /usbmodem|usbserial|wchusbserial|ttyACM|ttyUSB|^COM\d+$/i;
 
@@ -81,7 +81,8 @@ async function flash(req, { exec, cli = findCli(), tmp = os.tmpdir() } = {}) {
   const dir = path.join(fs.mkdtempSync(path.join(tmp, 'bob-sketch-')), name);
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, `${name}.ino`), source);
-  let r = await run(cli, ['compile', '--fqbn', target.board, '--upload', '-p', target.port, dir], 90000, exec);
+  const limit = target.board.startsWith('esp32') ? 240000 : 90000;   // an ESP32 build is much bigger than an AVR one
+  let r = await run(cli, ['compile', '--fqbn', target.board, '--upload', '-p', target.port, dir], limit, exec);
   let built = /Sketch uses|bytes of program storage/i.test(r.out + r.err);     // it compiled: the USB link is what failed
   // An unnamed USB serial port that refused the upload may be the other AVR board (a Mega clone planned as an Uno, or
   // the reverse): try that once before giving up.

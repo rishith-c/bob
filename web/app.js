@@ -163,7 +163,7 @@ function stopSpeaking() {
 // the list is worked out from the plan's parts.
 // Names come from the bundled library; unknown parts still have readable captions offline.
 const partNames = new Map();
-const PLAIN_NAMES = { 'jumper-ff': 'female-to-female jumper wires', 'jumper-mf': 'male-to-female jumper wires', 'jumper-mm': 'male-to-male jumper wires',
+const PLAIN_NAMES = { 'esp32-devkit': 'ESP32 board', 'jumper-ff': 'female-to-female jumper wires', 'jumper-mf': 'male-to-female jumper wires', 'jumper-mm': 'male-to-male jumper wires',
   'm3-screw': 'M3 screws', 'm3-standoff': 'M3 standoffs', 'm2.5-standoff': 'M2.5 standoffs', 'power-supply-5v': 'a 5 volt supply' };
 function libraryPartName(id) { return partNames.get(String(id)) || PLAIN_NAMES[String(id)] || String(id).replace(/-/g, ' '); }
 async function loadPartNames() {
@@ -1322,7 +1322,7 @@ function showStep(line) {
 // button: Upload sends it to an Arduino on USB (main/flash.js), a Pi's program is copied. Bob also sends it himself as
 // soon as the board is on USB (watchBoard), and never says it is on the board before the upload has really finished.
 let flashing = null;                                   // the step whose program is uploading right now
-const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino Uno', 'arduino:avr:mega': 'Arduino Mega', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
+const BOARD_NAMES = { 'esp32:esp32:esp32': 'ESP32', 'arduino:avr:uno': 'Arduino Uno', 'arduino:avr:mega': 'Arduino Mega', 'arduino:renesas_uno:minima': 'Arduino Uno R4 Minima', 'arduino:renesas_uno:unor4wifi': 'Arduino Uno R4 WiFi', 'raspberry-pi': 'Raspberry Pi' };
 const FLASH_SAY = {
   'no-board': 'Plug the Arduino into this computer with its USB cable and I will send it.',
   'no-cli': 'This computer needs the Arduino command line tool before I can upload. Install arduino-cli, then press Upload again.',
@@ -1339,7 +1339,7 @@ function renderCode() {
   if ($('code-source').textContent !== c.source) { $('code-source').textContent = c.source; $('code-source').scrollTop = 0; }
   $('code-file').textContent = c.file;
   $('code-board').textContent = BOARD_NAMES[c.board] || '';
-  btn.textContent = flashing === steps[i] ? 'Uploading…' : c.board === 'raspberry-pi' ? 'Copy code' : 'Upload to Arduino';
+  btn.textContent = flashing === steps[i] ? 'Uploading…' : c.board === 'raspberry-pi' ? 'Copy code' : c.board.startsWith('esp32') ? 'Upload to ESP32' : 'Upload to Arduino';
   btn.disabled = paused || thinking || !!flashing;
 }
 async function runCode() {
@@ -1373,7 +1373,7 @@ async function runCode() {
     return;
   }
   tell(r?.reason === 'compile' ? `It did not compile. ${r.line || 'Tell me and I will look at the program again.'}`
-    : FLASH_SAY[r?.reason] || 'The upload did not work. Check the USB cable, then press Upload again.', 'unsure');
+    : (FLASH_SAY[r?.reason] || 'The upload did not work. Check the USB cable, then press Upload again.').replace(/the Arduino/g, c.board.startsWith('esp32') ? 'the ESP32' : 'the Arduino'), 'unsure');
 }
 // Bob sends the program himself: on a program step for an Arduino he watches the USB ports, and the moment the board
 // is there he compiles and uploads it. A failed try is not repeated until the board is unplugged and plugged back in

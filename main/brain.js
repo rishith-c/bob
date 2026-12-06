@@ -16,7 +16,7 @@ const STEP_ACTIONS = ['place', 'attach', 'screw', 'plug', 'flip', 'inspect'];
 const SHOTS = ['overview', 'close', 'orbit', 'top'];
 // Boards Bob may write a program for. The arduino ones can be uploaded over USB (main/flash.js); a Pi's is copied.
 const SEATS = ['bottom', 'left', 'top', 'right'];      // the edge of the camera picture the maker sits at
-const CODE_BOARDS = ['arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi', 'raspberry-pi'];
+const CODE_BOARDS = ['esp32:esp32:esp32', 'arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi', 'raspberry-pi'];
 const FACES = ['top', 'bottom', 'side', 'end']; // which face of a part points at the camera
 const DEFAULT_PARTS = ['raspberry-pi-5', 'raspberry-pi-4', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n',
   'hc-sr04', 'pca9685', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
@@ -106,7 +106,7 @@ Reply with exactly one JSON object and nothing else, with "say" first:
    camera should see, "scene": {"part": library id, "side"?: "left"|"right"|"front"|"back"|"top"|"bottom",
    "action": "place"|"attach"|"screw"|"plug"|"flip"|"inspect", "shot": "overview"|"close"|"orbit"|"top",
    "target"?: "part-id:anchor", "from"?: "part-id:anchor"},
-   "code"?: {"board": "arduino:avr:uno"|"arduino:avr:mega"|"arduino:renesas_uno:minima"|"arduino:renesas_uno:unor4wifi"|"raspberry-pi",
+   "code"?: {"board": "esp32:esp32:esp32"|"arduino:avr:uno"|"arduino:avr:mega"|"arduino:renesas_uno:minima"|"arduino:renesas_uno:unor4wifi"|"raspberry-pi",
      "file": string like "sweep.ino" or "sweep.py", "source": the whole program, "explain": two short spoken sentences on what it does}}]},
  "inventory"?: {"seen": [{"id": part id, "label": string, "x": number, "y": number, "w": number, "h": number, "angle": number, "face": "top"|"bottom"|"side"|"end",
    "confidence": number}], "missing": [library id], "ask"?: string}}
@@ -132,6 +132,18 @@ An Arduino Mega 2560 (the long Arduino board with the double row of pins at the 
 Mega" when you speak, report it in the inventory and in scene targets with the id "arduino-uno" (the twin draws that
 board, and pins 0 to 13, GND and 5V sit in the same places on both), and give its program the board
 "arduino:avr:mega". A small servo (SG90) may take 5V and GND straight from the Arduino for a no-load sweep.
+An ESP32 dev board (ESP32-WROOM-32 DevKit: a small narrow board with a silver metal can and a row of pins down each
+long side) is welcome: call it "the ESP32" when you speak, report it in the inventory and in scene targets with the id
+"esp32-devkit", and give its program the board "esp32:esp32:esp32" (uploaded over its USB cable like an Arduino).
+A small servo (SG90) on an ESP32, no-load sweep: brown to a GND pin, red to the VIN pin (5 volts from USB; some boards
+label it 5V), orange to GPIO 18 (labelled D18 or 18). Three wiring steps, then the program, then watch it sweep. Its
+program uses no library, only the built-in LEDC timer, exactly like this:
+const int SERVO_PIN = 18;
+void angle(int deg) { ledcWrite(SERVO_PIN, map(deg, 0, 180, 1638, 7864)); }
+void setup() { ledcAttach(SERVO_PIN, 50, 16); }
+void loop() { for (int a = 0; a <= 180; a += 2) { angle(a); delay(20); } for (int a = 180; a >= 0; a -= 2) { angle(a); delay(20); } }
+(50 Hz at 16 bits: 1638 is a 0.5 ms pulse, 7864 is 2.4 ms.) Never use Servo.h or analogWrite for a servo on an ESP32.
+The program step's "say" is like "Plug the ESP32 into this computer with its USB cable and I will send the program."
 When the build needs a program, you write it yourself and it is its own step, after the wiring and before power-on:
 "code" holds the complete program, correct for the exact pins this plan wired, using only what ships with the board
 package or is named in the reference (Servo, Wire, Adafruit PWM Servo Driver; on a Pi the libraries the reference
