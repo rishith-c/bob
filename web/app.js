@@ -1380,8 +1380,19 @@ async function runCode() {
 // (the Upload button still retries at once).
 let autoFlash = null;                                  // { step, tried, busy }: the program step Bob is watching a port for
 async function watchBoard() {
-  const step = steps[i], c = codeOf(step);
-  if (!c || c.board === 'raspberry-pi' || flashing || paused || thinking || !window.bob?.boards) return;
+  if (phase !== 'build' || flashing || paused || thinking || !window.bob?.boards) return;
+  const now = steps[i];
+  if (now?.uploaded && codeOf(now)) {                  // it went on while the maker was still wiring: this step is done
+    now.uploaded = false;
+    $('seen').textContent = 'The program is already on the board.';
+    speak('The program is already on the board.');
+    await Promise.race([speechDone, wait(3500)]);
+    if (steps[i] === now && !thinking && !paused) advanceStep(false);
+    return;
+  }
+  // the board may be plugged in before the program step: the program for the next such step goes on at once
+  const step = steps.slice(i).find((x) => x?.code?.source && x.code.board !== 'raspberry-pi' && !x.uploaded);
+  if (!step) return;
   if (autoFlash?.step !== step) autoFlash = { step, tried: false, busy: false };
   const a = autoFlash;
   if (a.busy) return;
@@ -1389,12 +1400,23 @@ async function watchBoard() {
   let list = [];
   try { list = await window.bob.boards(); } catch { /* no port seen */ }
   a.busy = false;
-  const usb = Array.isArray(list) && list.some((d) => d.fqbn || /usbmodem|usbserial|wchusbserial|ttyACM|ttyUSB|^COM\d+$/i.test(String(d.port).split(/[\\/]/).pop()));
+  const usb = Array.isArray(list) && list.some((d) => d.fqbn || /usbmodem|usbserial|wchusbserial|SLAB_USBtoUART|ttyACM|ttyUSB|^COM\d+$/i.test(String(d.port).split(/[\\/]/).pop()));
   if (!usb) { a.tried = false; return; }               // unplugged: the next plug-in gets a fresh try
-  if (a.tried) return;
+  if (a.tried || flashing || paused || thinking || phase !== 'build') return;
   a.tried = true;
-  await Promise.race([speechDone, wait(8000)]);        // let Bob finish saying what the program does
-  if (steps[i] === step && codeOf(step) && !flashing && !paused && !thinking) await runCode();
+  if (steps[i] === step) {                             // on the program step itself: the same path as the Upload button
+    await Promise.race([speechDone, wait(8000)]);      // let Bob finish saying what the program does
+    if (steps[i] === step && codeOf(step) && !flashing && !paused && !thinking) await runCode();
+    return;
+  }
+  flashing = step;
+  speak('I see the board. Sending the program now.');
+  let r = null;
+  try { r = await window.bob.flash?.({ board: step.code.board, file: step.code.file, source: step.code.source }); } catch { /* told below */ }
+  flashing = null;
+  render();
+  if (r?.ok) { step.uploaded = true; window.bobMascot?.react?.('nod'); speak('The program is on the board.'); }
+  else speak(r?.reason === 'compile' ? `The program did not compile. ${r.line || ''}` : 'The program did not reach the board. Unplug the USB cable and plug it back in, and I will send it again.');
 }
 if (typeof setInterval === 'function') setInterval(watchBoard, 2000);
 async function nextStep({ skip = false } = {}) {

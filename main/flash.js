@@ -8,7 +8,7 @@ const path = require('path');
 
 const BOARDS = ['esp32:esp32:esp32', 'arduino:avr:uno', 'arduino:avr:mega', 'arduino:renesas_uno:minima', 'arduino:renesas_uno:unor4wifi'];
 const AVR = ['arduino:avr:mega', 'arduino:avr:uno'];  // a clone with a plain USB serial chip does not say which it is
-const USB_PORT = /usbmodem|usbserial|wchusbserial|ttyACM|ttyUSB|^COM\d+$/i;
+const USB_PORT = /usbmodem|usbserial|wchusbserial|SLAB_USBtoUART|ttyACM|ttyUSB|^COM\d+$/i;
 
 // arduino-cli is looked up on PATH, then where each platform's installers put it (an app started from the Dock
 // or Finder gets a short PATH without Homebrew).

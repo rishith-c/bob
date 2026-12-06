@@ -660,6 +660,29 @@ test('Bob sends the program himself once the board is on USB, and tries again on
   assert.equal(sent.length, 2);
 });
 
+test('a board plugged in before the program step gets the program at once, and that step then passes by itself', async () => {
+  const code = { board: 'esp32:esp32:esp32', file: 'sweep.ino', source: 'void setup() {}\nvoid loop() {}', explain: 'It sweeps the horn.' };
+  const sent = [];
+  let ports = [], asked = 0;
+  const app = await page({ setTimeout, ask: async () => { asked++; return { say: '', phase: 'build', simulated: true }; },
+    boards: async () => ports, flash: async (req) => { sent.push(req); return { ok: true, port: '/dev/cu.usbserial-10', log: '' }; } });
+  app.run(`steps = [{ id: 'wire', say: 'Wire it.', check: 'wired', scene: {} }, { id: 'upload', say: 'Plug the ESP32 in.', check: 'program uploaded (maker confirms)', scene: {}, code: ${JSON.stringify(code)} }, { id: 'watch', say: 'Watch it.', check: 'sweeping', scene: {} }]; i = 0; setPhase('build'); stopSpeaking(); showStep(); stopSpeaking()`);
+  await app.run('watchBoard()');
+  assert.equal(sent.length, 0);                                        // nothing on USB yet
+  ports = [{ port: '/dev/cu.usbserial-10', fqbn: null, name: null }];
+  await app.run('watchBoard()');                                       // plugged in during the wiring step
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].board, 'esp32:esp32:esp32');
+  assert.equal(app.run('i'), 0);                                       // the wiring step is still the maker's
+  assert.equal(app.run('steps[1].uploaded'), true);
+  await app.run('watchBoard()');
+  assert.equal(sent.length, 1);                                        // not sent twice
+  app.run('i = 1; showStep(); stopSpeaking()');
+  await app.run('watchBoard()');                                       // on the program step: already there, so it passes
+  assert.equal(sent.length, 1);
+  assert.equal(asked, 1);                                              // the program step passed without a second upload: "done, next step" went to the brain
+});
+
 test('a reply with a view moves the twin\u2019s camera and leaves the step alone; a seat turns the twin', async () => {
   const app = await page({});
   app.run('window.calls = []; window.bobTwin.focus = (v) => window.calls.push(["focus", v]); window.bobTwin.resetView = () => window.calls.push(["reset"]); window.bobTwin.setViewer = (d) => window.calls.push(["viewer", d])');
