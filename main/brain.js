@@ -21,7 +21,7 @@ const FACES = ['top', 'bottom', 'side', 'end']; // which face of a part points a
 const DEFAULT_PARTS = ['raspberry-pi-5', 'raspberry-pi-4', 'arduino-uno', 'mg996r', 'sg90', 'tt-motor', 'l298n',
   'hc-sr04', 'pca9685', 'breadboard', 'wheel-65mm', 'caster-ball', 'chassis-plate', 'motor-bracket', 'battery-pack',
   'm3-standoff', 'm3-screw', 'jumper-mm', 'jumper-mf', 'jumper-ff'];
-const MODEL = process.env.BOB_BRAIN_MODEL || 'claude-opus-5-5';
+const MODEL = process.env.BOB_BRAIN_MODEL || 'claude-sonnet-5-5';   // fast replies; BOB_BRAIN_MODEL=claude-opus-5-5 for the strongest
 const EFFORT = process.env.BOB_BRAIN_EFFORT || 'low';
 const TURN_TIMEOUT = Number(process.env.BOB_BRAIN_TIMEOUT_MS) || 45000;
 const MAX_IMAGE = 4 * 1024 * 1024;
