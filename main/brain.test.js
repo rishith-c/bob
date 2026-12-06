@@ -203,7 +203,7 @@ test('a step keeps the program Bob wrote, and a reply keeps a view or seat reque
   assert.strictEqual(kept.language, 'arduino');
   assert.strictEqual(kept.source, '#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() {}');   // newlines kept, CRLF folded
   assert.strictEqual(step({ ...code, board: 'raspberry-pi', file: 'sweep.py' }).code.language, 'python');
-  for (const bad of [{ ...code, board: 'esp32:esp32:esp32' }, { ...code, file: '../x.ino' }, { ...code, source: 'x'.repeat(6001) }, { ...code, source: '' }, 'code'])
+  for (const bad of [{ ...code, board: 'esp8266:esp8266:generic' }, { ...code, file: '../x.ino' }, { ...code, source: 'x'.repeat(6001) }, { ...code, source: '' }, 'code'])
     assert.strictEqual(step(bad).code, undefined);
   assert.strictEqual(normalizeReply({ say: 'Here.', view: 'pca9685:SDA' }, 'build').view, 'pca9685:SDA');
   assert.strictEqual(normalizeReply({ say: 'Here.', view: 'reset', seat: 'left' }, 'build').seat, 'left');

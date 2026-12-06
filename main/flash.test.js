@@ -51,7 +51,7 @@ test('flash: no board, two unknown boards, no arduino-cli, a Pi, and bad request
   const f = fake([['/dev/cu.usbmodem1', 'arduino:avr:uno']]);
   assert.equal((await flash({ board: 'arduino:avr:uno', file: 'a.ino', source: SKETCH }, { exec: f.exec, cli: null })).reason, 'no-cli');
   assert.equal((await flash({ board: 'raspberry-pi', file: 'sweep.py', source: 'print(1)' }, { exec: f.exec, cli: '/x/arduino-cli' })).reason, 'copy');
-  for (const bad of [{ board: 'esp32:esp32:esp32', file: 'a.ino', source: SKETCH }, { board: 'arduino:avr:uno', file: '../a.ino', source: SKETCH },
+  for (const bad of [{ board: 'esp8266:esp8266:generic', file: 'a.ino', source: SKETCH }, { board: 'arduino:avr:uno', file: '../a.ino', source: SKETCH },
     { board: 'arduino:avr:uno', file: 'a.ino', source: 'x'.repeat(6001) }, { board: 'arduino:avr:uno', file: 'a.ino', source: ' ' }, null]) {
     assert.equal((await flash(bad, { exec: f.exec, cli: '/x/arduino-cli', tmp: tmp() })).reason, 'bad-request');
   }
