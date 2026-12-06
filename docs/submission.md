@@ -30,6 +30,9 @@ the build; Bob is the second pair of eyes.
    visual check. When the view is unclear, he asks for a better angle and stays on the step. He never claims a circuit
    is safe or unpowered: you confirm those steps yourself.
 
+5. **Code.** When the build needs a program, Bob writes it for the exact pins you wired, explains the one line worth
+   understanding, and sends it to the Arduino with arduino-cli as soon as the board is plugged in.
+
 ## How it helps people think and learn
 
 - **You need it less over time.** Hints get shorter as you get steps right, and it carries across builds: a step you
@@ -81,4 +84,5 @@ Rishith (app, 3D twin, Mac testing), Aarav (vision), Varun (voice, Databricks), 
 ## Links
 
 - Repo: https://github.com/rishith-c/bob
-- Demo video: TODO (shared Drive link)
+- Devpost draft: https://devpost.com/software/bob-qvu48p (name, pitch, description, tags, repo link and track saved 16:05; video link and the final Submit are still open)
+- Demo video: TODO (YouTube or Vimeo link, Devpost requires one)
