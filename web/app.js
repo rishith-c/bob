@@ -1426,8 +1426,11 @@ async function watchBoard() {
 }
 if (typeof setInterval === 'function') setInterval(watchBoard, 2000);
 async function nextStep({ skip = false } = {}) {
-  if (autoBusy && lookBusy && !paused && phase === 'build') { nextAfterAuto = true; setBobState('looking'); return; }   // Bob is already looking
-  if (paused || thinking || lookBusy || checkingNext || phase !== 'build' || !steps[i]) return;
+  // skip: the maker's own word (Next, "yes", "continue", "done"). It passes the step at once, with no second look,
+  // even while Bob is mid-look: that look's answer is for a step that is no longer current and is dropped.
+  if (!skip && autoBusy && lookBusy && !paused && phase === 'build') { nextAfterAuto = true; setBobState('looking'); return; }   // Bob is already looking
+  if (paused || thinking || (!skip && (lookBusy || checkingNext)) || phase !== 'build' || !steps[i]) return;
+  if (skip) { nextAfterAuto = false; stopSpeaking(); }
   const step = steps[i], revision = cameraRevision, request = lookRevision;
   const override = stepOverride?.step === step && stepOverride.revision === revision;
   const seen = autoSeen?.step === step && autoSeen.revision === revision ? autoSeen.r : null;
@@ -1497,7 +1500,7 @@ async function look() {
 }
 
 $('repeat').onclick = () => { if (!paused && steps[i]) say(steps[i].say); };
-$('next').onclick = nextStep;
+$('next').onclick = () => nextStep({ skip: true });   // the maker's Next is the confirmation: no second look
 if ($('code-run')) $('code-run').onclick = runCode;
 $('look').onclick = look;
 $('primary-action').onclick = () => {
@@ -1526,7 +1529,9 @@ $('pause').onclick = () => {
 const commands = [
   [/^(skip|continue anyway)\b/, () => nextStep({ skip: true })],
   [/^(repeat|again|say (that|it) again)\b/, () => $('repeat').click()],
-  [/^(next|next step|done)\b/, () => nextStep()],
+  [/^(next|next step|done)\b/, () => nextStep({ skip: true })],
+  // a plain yes is the maker's confirmation too (a longer sentence that starts with yes still goes to Bob's brain)
+  [/^(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|continue|go on|keep going|go ahead|move on|got it|did it|i did it|i did|it'?s done|all done|finished|confirmed|next|done)[\s,.!]*)+$/, () => nextStep({ skip: true })],
   [/^(upload|push|flash|send|copy)\b( (it|that|this|the (code|program|sketch)))?( (now|up|to (the |my )?(arduino|board|uno|pi)))?$/, () => runCode(), () => !!codeOf()],
   [/^(look|look at (this|it)|check|what do you see)\b/, () => look()],
   [/^(slow down|slower|too fast)\b/, () => { slow = true; $('seen').textContent = 'Okay, I will speak more slowly.'; say(steps[i].say); }],

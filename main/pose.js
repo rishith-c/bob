@@ -10,10 +10,10 @@
 
 const GRID = 180;                 // cells along the longer side of a part's search window
 const KNOWN_MM = {                // long side seen from above, connectors included
-  'raspberry-pi-5': 88, 'raspberry-pi-4': 88, 'arduino-uno': 75, 'l298n': 43, 'hc-sr04': 45, 'pca9685': 62.5, 'breadboard': 82.6,
+  'raspberry-pi-5': 88, 'raspberry-pi-4': 88, 'arduino-uno': 75, 'esp32-devkit': 52, 'l298n': 43, 'hc-sr04': 45, 'pca9685': 62.5, 'breadboard': 82.6,
 };
 const KNOWN_SHORT_MM = {          // short side seen from above: a measured outline must have this shape to set the scale
-  'raspberry-pi-5': 56, 'raspberry-pi-4': 56, 'arduino-uno': 53.4, 'l298n': 43, 'hc-sr04': 20, 'pca9685': 25.4, 'breadboard': 54.6,
+  'raspberry-pi-5': 56, 'raspberry-pi-4': 56, 'arduino-uno': 53.4, 'esp32-devkit': 28, 'l298n': 43, 'hc-sr04': 20, 'pca9685': 25.4, 'breadboard': 54.6,
 };
 
 function median(values) {

@@ -50,6 +50,8 @@ async function look(request = {}) {
           { type: 'text', text: `You are Bob, an overhead workbench guide. Describe only visible evidence in one short sentence.
 Current instruction: ${current.say} Visual check: ${current.check}.
 The maker is at an unknown edge of the image: do not infer "toward you" without confirmation.
+Jumper wires can be any colour: never fail, doubt or ask because a wire's colour differs from the instruction.
+Judge only where each end goes.
 Set confident true only when the visual check is clearly visible. If obscured, blurry, wrong, or uncertain,
 set confident false and ask one short specific question or request a better view.
 When confident and the visual check is clearly met, leave ask empty: the maker's own Next is the confirmation.
