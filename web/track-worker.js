@@ -24,10 +24,10 @@ async function pixels(frame, width, height) {
   const size = frame.allocationSize({ format: 'RGBA' });
   if (full?.length !== size) full = new Uint8Array(size);
   await frame.copyTo(full, { format: 'RGBA' });
-  const src = new Uint32Array(full.buffer), out = new Uint32Array(width * height);   // nearest-pixel downsample
+  const src = new Uint32Array(full.buffer), out = new Uint32Array(width * height);   // nearest-pixel downsample, at pixel centres like the GPU path
   for (let y = 0; y < height; y++) {
-    const row = Math.floor(y * H / height) * W;
-    for (let x = 0; x < width; x++) out[y * width + x] = src[row + Math.floor(x * W / width)];
+    const row = Math.floor((y + 0.5) * H / height) * W;
+    for (let x = 0; x < width; x++) out[y * width + x] = src[row + Math.floor((x + 0.5) * W / width)];
   }
   return new Uint8ClampedArray(out.buffer);
 }

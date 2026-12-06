@@ -135,7 +135,7 @@ function measure(bmp, part, { alone = false } = {}) {
   const gcx = ca * Math.cos(theta) - cb * Math.sin(theta), gcy = ca * Math.sin(theta) + cb * Math.cos(theta);
   if (shortCells > longCells) { theta += Math.PI / 2; [longCells, shortCells] = [shortCells, longCells]; }
   const ux = Math.cos(theta), uy = Math.sin(theta);
-  const cx = x0 + gcx * step, cy = y0 + gcy * step;
+  const cx = x0 + gcx * step + 0.5, cy = y0 + gcy * step + 0.5;   // the pixel's centre, not its corner
   const long = (longCells + 2 * r + 1) * step, short = (shortCells + 2 * r + 1) * step;
   const squarish = short / long > 0.87;
 
