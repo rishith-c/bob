@@ -145,7 +145,7 @@ function playClip(audio) {
     a.onended = () => finish(true);
     a.onerror = () => finish(false);
     a.onpause = () => { if (!a.ended) finish(false); };   // stopSpeaking() pauses it
-    (audioCtx ? audioCtx.resume() : Promise.resolve()).then(() => a.play()).catch(() => finish(false));
+    (audioCtx ? audioCtx.resume() : Promise.resolve()).then(() => (playing === a ? a.play() : finish(false))).catch(() => finish(false));
   });
 }
 function stopSpeaking() {
@@ -590,7 +590,8 @@ $('cam-pick').onchange = async () => {
 $('camera-status').setAttribute('aria-live', 'polite');
 $('camera-status').textContent = 'Camera off. ' + cameraNotice;
 $('mode').textContent = 'Demo mode until vision is available';
-$('cam-toggle').onclick = toggleCamera;
+let camTurnedOff = false;                              // the maker switched it off: talking doesn't switch it back on
+$('cam-toggle').onclick = () => { camTurnedOff = !!stream; return toggleCamera(); };
 $('cam-start').onclick = toggleCamera;
 window.addEventListener('beforeunload', () => { stopCamera(); stopMic(); });
 
@@ -611,16 +612,23 @@ async function micCandidates() {
     return real.filter((d) => !micSkip.has(d.deviceId)).sort((a, b) => micRank(a.label) - micRank(b.label));
   } catch { return []; }
 }
-async function startMic() {
+// One open at a time: two quick presses share it instead of opening the mic twice (and leaking the first stream).
+let micOpening = null, micGen = 0;
+function startMic() { return micOpening ??= openMic().finally(() => { micOpening = null; }); }
+async function openMic() {
   const voice = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const gen = micGen;
   try {
     const best = (await micCandidates())[0];
+    let ms;
     try {
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: best ? { ...voice, deviceId: { exact: best.deviceId } } : voice, video: false });
+      ms = await navigator.mediaDevices.getUserMedia({ audio: best ? { ...voice, deviceId: { exact: best.deviceId } } : voice, video: false });
     } catch (e) {
       if (!best || e.name === 'NotAllowedError') throw e;
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: voice, video: false });   // that one is gone: the default
+      ms = await navigator.mediaDevices.getUserMedia({ audio: voice, video: false });   // that one is gone: the default
     }
+    if (gen !== micGen) { ms.getTracks().forEach((t) => t.stop()); return; }   // the mic was turned off while it opened
+    micStream = ms;
     micState = 'on';
     const track = micStream.getAudioTracks()[0];
     micLabel = track?.label || best?.label || '';
@@ -629,7 +637,7 @@ async function startMic() {
     if (!best) {                                       // labels show only after the first permission: pick again now
       const again = (await micCandidates())[0];
       const now = track.getSettings?.().deviceId;
-      if (again && now !== again.deviceId && VIRTUAL_MIC.test(micLabel)) { stopMic(); return startMic(); }
+      if (again && now !== again.deviceId && VIRTUAL_MIC.test(micLabel)) { stopMic(); return openMic(); }
     }
   } catch (e) {
     micStream = null;
@@ -637,13 +645,15 @@ async function startMic() {
   }
 }
 // While the mic is open Bob visibly listens: the mic's level drives his perks and nods (bob.js listenLevel).
-let hearLoop = 0;
+let hearLoop = 0, hearSource = null;
 function hearLevels(ms) {
   if (typeof AudioContext !== 'function') return;
   audioCtx ??= new AudioContext();
   const an = audioCtx.createAnalyser();
   an.fftSize = 1024;
-  audioCtx.createMediaStreamSource(ms).connect(an);    // not to the speakers
+  hearSource?.disconnect();
+  hearSource = audioCtx.createMediaStreamSource(ms);
+  hearSource.connect(an);                              // not to the speakers
   const buf = new Float32Array(an.fftSize);
   const tick = () => {
     if (micStream !== ms) { window.bobMascot?.listenLevel?.(0); $('mic').style.setProperty('--level', 0); return; }
@@ -671,6 +681,10 @@ async function micSilent() {
   if (micStream) $('seen').textContent = `Bob is listening with ${micLabel.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '')} now. Just talk.`;
 }
 function stopMic() {
+  micGen++;
+  if (recorder) stopTalking({ discard: true });        // turning the mic off mid-sentence doesn't send the half sentence
+  hearSource?.disconnect();
+  hearSource = null;
   if (hearLoop) cancelAnimationFrame(hearLoop);
   hearLoop = 0;
   window.bobMascot?.listenLevel?.(0);
@@ -682,12 +696,15 @@ function stopMic() {
 // ---- Voice lane (varun/claude): push-to-talk -> bob.listen (ElevenLabs Speech to Text) -> the same path as typing.
 // Hold Space anywhere (except while typing), or press and hold the mic button. A quick click on the mic still only
 // turns it on or off. Starting to talk stops Bob mid-sentence (barge-in).
-let recorder = null, recordStart = 0, holdTimer = 0, heldMic = false;
+let recorder = null, recordStart = 0, holdTimer = 0, heldMic = false, talkWanted = false;
 const typingIn = (el) => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
 async function startTalking({ handsFree = false } = {}) {
   if (recorder || paused || typeof MediaRecorder === 'undefined') return;
+  talkWanted = true;
   stopSpeaking();                                      // barge-in
   if (!micStream) { await startMic(); render(); }
+  if (recorder) return;                                // another press won while the mic was opening
+  if (!talkWanted) return settleBob();                 // let go while the mic was opening
   if (!micStream) { $('seen').textContent = 'Bob can\'t hear you: the mic is off or blocked. You can type instead.'; return; }
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
   const rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
@@ -707,6 +724,7 @@ async function startTalking({ handsFree = false } = {}) {
   $('seen').textContent = 'Listening…';
 }
 function stopTalking({ discard = false } = {}) {
+  talkWanted = false;
   if (!recorder) return;
   const rec = recorder;
   recorder = null;
@@ -746,8 +764,8 @@ document.addEventListener?.('keydown', (e) => {
   e.preventDefault();
   startTalking();
 });
-document.addEventListener?.('keyup', (e) => { if (e.code === 'Space' && recorder) { e.preventDefault(); stopTalking(); } });
-window.addEventListener?.('blur', stopTalking);
+document.addEventListener?.('keyup', (e) => { if (e.code === 'Space' && (recorder || talkWanted)) { e.preventDefault(); stopTalking(); } });
+window.addEventListener?.('blur', () => stopTalking());
 $('mic').addEventListener?.('pointerdown', () => { heldMic = false; holdTimer = later(() => { heldMic = true; startTalking(); }, 280); });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('mic').addEventListener?.(ev, () => { cancel(holdTimer); if (heldMic) stopTalking(); });
 $('mic').addEventListener?.('click', (e) => { if (heldMic) { heldMic = false; e.stopImmediatePropagation(); } }, true);   // a hold isn't a toggle
@@ -952,11 +970,12 @@ function setPhase(p) {
   render();
 }
 // At the end Bob gives a short recap: what the maker got right alone, and what to try alone next time.
-let recapFor = 0;
+let recapFor = 0, recapBusy = false, recapAsking = 0;   // recapBusy: its streamed line isn't an answer to the maker
 async function recap() {
   const el = $('recap'), id = ++recapFor;
   el.hidden = true;
   if (sampleBuild || !window.bob.ask) return;
+  recapBusy = true; recapAsking = id;
   try {
     const r = await window.bob.ask({ text: 'The build is finished. Give the recap: in two short sentences, what I got right on my own, and one thing to try on my own next time.' });
     if (id !== recapFor || phase !== 'done' || !r?.say || r.simulated) return;
@@ -965,7 +984,7 @@ async function recap() {
     swapIn(el);
     await speechDone;                                   // after his done line
     if (id === recapFor && phase === 'done' && !paused) speak(r.say);
-  } catch { /* no recap, the done line stands */ }
+  } catch { /* no recap, the done line stands */ } finally { if (recapAsking === id) recapBusy = false; }
 }
 
 function scripted({ text, image }) {
@@ -1042,7 +1061,7 @@ async function calibrateSeat(text) {
   try {
     await new Promise((done) => setTimeout(done, 2600));
     const image = source === stream && frame();
-    const r = image && await window.bob.look({ image, step: { id: 'calibrate', say: 'The maker laid one hand flat on a corner of the table.',
+    const r = image && await lookWithDeadline({ image, step: { id: 'calibrate', say: 'The maker laid one hand flat on a corner of the table.',
       check: 'Find the hand. In "seen" write only the corner of the picture nearest its fingertips: top-left, top-right, bottom-left or bottom-right. Confident if a hand is in the picture. No question.' } });
     const at = r && !r.simulated ? cornerIn(r.seen) : -1;
     if (at >= 0 && source === stream) say = seatFrom(at, mine);
@@ -1072,7 +1091,7 @@ async function talk(text, next = false) {
   // Before there is a plan Bob starts from the bench itself: with the camera on, his first look goes with the words.
   let bench = null;
   if (!next && phase === 'plan' && !sampleBench) {
-    if (!stream && !cameraBusy) { try { await toggleCamera(); } catch { /* no camera: Bob plans from the words alone */ } }
+    if (!stream && !cameraBusy && !camTurnedOff && !/^Not(Allowed|Found)Error$/.test(cameraIssue || '')) { try { await toggleCamera(); } catch { /* no camera: Bob plans from the words alone */ } }
     for (let k = 0; stream && k < 12 && !(bench = frame()); k++) await new Promise((res) => setTimeout(res, 250));   // up to 3 s for the first picture
   }
   const r = await brain(bench ? { text, image: bench } : { text });
@@ -1565,7 +1584,7 @@ $('ask').onsubmit = (e) => {
 $('ask-send').disabled = true;
 // The brain streams its line before ask() resolves: show it as soon as it arrives.
 window.bob.onSay?.((line) => {
-  if (!thinking || !line) return;
+  if (!thinking || !line || recapBusy) return;
   if (talkingNext && offlineBrain && phase === 'build') return;   // offline, the plan says the step (maybe its short form): don't speak the full line first
   if ((phase === 'inventory' && beforeFor !== planKey()) || heldStart) return;   // #11: this may be step 1, which waits for Before you start
   caption(line);
@@ -1588,14 +1607,15 @@ if (typeof MutationObserver === 'function') {
 
 (async () => {
   render();
-  const st = await window.bob.status();
+  let st = {};
+  try { st = (await window.bob.status()) || {}; } catch { /* shows Demo mode */ }
   voiceSimulated = !st.voice;
   const sim = [!st.vision && 'vision', !st.voice && 'voice'].filter(Boolean);
   $('mode').textContent = sim.length ? 'Demo mode: simulated ' + sim.join(' and ') : 'Vision configured';
   await listCameras();
-  const [loadedSteps] = await Promise.all([window.bob.steps(), loadPartNames()]);
-  demoSteps = steps = loadedSteps;
-  $('step').textContent = steps[0].say;
+  const [loadedSteps] = await Promise.all([window.bob.steps().catch(() => []), loadPartNames().catch(() => {})]);
+  demoSteps = steps = Array.isArray(loadedSteps) ? loadedSteps : [];
+  if (steps[0]) $('step').textContent = steps[0].say;
   render();
   say('Hi, I’m Bob. Put your parts on the table and say “let’s make something”.');
 })();
