@@ -741,6 +741,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     if (!list.some((e) => e.id === 'esp32-devkit')) list.push(ESP32);
     libIds = new Set(list.flatMap((e) => [e.id, ...(e.aliases || [])]));
     const loader = new GLTFLoader(), fresh = [];
+    let failed = false;
     await Promise.all(list.map(async (entry) => {
       const sig = JSON.stringify(entry), ids = [entry.id, ...(entry.aliases || [])];
       const all = [...parts.values()].filter((o) => ids.includes(o.userData.def.id));
@@ -750,8 +751,9 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
         const g = entry.make ? { scene: entry.make() } : await glbFor(loader, new URL(entry.file || entry.glb, libUrl).href, entry);
         for (const o of targets) { fitInto(o.userData.inner, g.scene.clone(true), entry); if (Array.isArray(entry.front)) o.userData.front = new THREE.Vector3(...entry.front); o.userData.hd = true; o.userData.inner.visible = true; fresh.push(o); }
         libDone.set(entry.id, sig);
-      } catch (e) { console.warn('twin: library part skipped', entry.id, e?.message); }
+      } catch (e) { failed = true; console.warn('twin: library part skipped', entry.id, e?.message); }
     }));
+    if (failed) libText = '';   // the next poll tries the parts that failed again
     if (!fresh.length) { if (photo.visible && !photoHeld() && phase !== 'layout') dissolvePhoto(2.6); return true; }
     for (const o of fresh) {
       o.userData.ground = null; o.userData.leads = null;
@@ -1096,10 +1098,13 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     return Promise.resolve();
   }
 
+  let photoGen = 0;
   async function showCapture(url) {
     if (!url) return;
+    const gen = ++photoGen;
     const t = await new Promise((res) => texLoader.load(url, res, undefined, () => res(null)));
     if (!t) return;
+    if (gen !== photoGen) { t.dispose(); return; }   // a newer capture arrived first
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     photoMat.uniforms.map.value?.dispose?.(); photoMat.uniforms.map.value = t;
     const a = t.image.width / t.image.height; captureAspect = a; photo.scale.set(1, 1, (FRAME.w / a) / FRAME.h);
@@ -1109,7 +1114,8 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
   }
   function dissolvePhoto(dur = 2.2) {
     if (!photo.visible) return Promise.resolve();
-    return tween(dur, (s) => (photoMat.uniforms.uReveal.value = ease.inOut(s))).then(() => { photo.visible = false; photoMat.uniforms.uOpacity.value = 0; for (const o of ghosts.keys()) syncGhost(o); });
+    const gen = photoGen;
+    return tween(dur, (s) => { if (gen === photoGen) photoMat.uniforms.uReveal.value = ease.inOut(s); }).then(() => { if (gen !== photoGen) return; photo.visible = false; photoMat.uniforms.uOpacity.value = 0; for (const o of ghosts.keys()) syncGhost(o); });
   }
   async function flyIn() {
     stopPT();
@@ -1857,7 +1863,7 @@ export function createTwinScene(container, { theme = 'light' } = {}) {
     const active = tweens.size > 0 || handBusy || ropeBusy, springing = stepSprings(dt);
     if (wasSpringing && !springing) reframeIfNeeded(); wasSpringing = springing; // the bench changed and came to rest
     if (t - fitCheckT > 1000) { fitCheckT = t; fitMat(); reframeIfNeeded(); } // and once a second, also while parts are still springing
-    if (ptOn && (active || move)) stopPT();
+    if (ptOn && (active || move || springing)) stopPT();
     if (active || springing || wiresDirty) { updateWires(); wiresDirty = false; shadowDirty = true; for (const o of seenNow) { syncContact(o); syncGhost(o); } }
     const mi = macroTarget * 0.012; if (Math.abs(macro.intensity - mi) > 1e-5) { macro.intensity += (mi - macro.intensity) * 0.05; dirty = 2; }
     if (!ptOn) evalCamera(t);
