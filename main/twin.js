@@ -122,7 +122,7 @@ async function build({ image } = {}) {
   if (!image) return done(simulated('no image'));
   if (typeof image !== 'string' || !image.trim()) return done(simulated('invalid image'));
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length % 4 === 1) return done(simulated('invalid base64 image'));
-  if (process.env.BOB_OFFLINE === '1') return done(simulated('offline mode'));
+  if (/^(1|true|yes)$/i.test(process.env.BOB_OFFLINE || '')) return done(simulated('offline mode'));
   if (!nvidia && !hf) return done(simulated('no NVIDIA_API_KEY or HF_TOKEN set: showing the sample model'));
 
   const key = crypto.createHash('sha1').update(image).digest('hex');

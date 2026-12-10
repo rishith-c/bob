@@ -250,7 +250,7 @@ class ClaudeSession {
     });
     child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
     child.stdin.on('error', () => {});
-    child.on('error', (err) => this.fail(new Error(`claude failed to start: ${err.message}`)));
+    child.on('error', (err) => { if (this.child === child) this.child = null; this.fail(new Error(`claude failed to start: ${err.message}`)); });
     child.on('exit', (code) => {
       if (this.child === child) this.child = null;
       if (!this.lean && /unknown option|unrecognized|error: option/i.test(stderr)) this.lean = true;
@@ -485,6 +485,7 @@ let failures = 0;
 let everLive = false;   // once the real Bob has answered, a hiccup never swaps the maker onto the scripted demo
 let queue = Promise.resolve();
 let turnNo = 0;
+let gen = 0;          // bumped by reset(): a turn asked before Start over must not touch the new conversation
 
 function cleanImage(image) {
   if (typeof image !== 'string' || !image) return null;
@@ -536,19 +537,24 @@ async function liveAsk(req, onSay, t0) {
 }
 
 function ask(req = {}, { onSay } = {}) {
+  const g = gen;
+  const stale = (t0) => ({ say: '', phase: lastPhase, simulated: false, stale: true, ms: Date.now() - t0 });
   const run = async () => {
     const t0 = Date.now();
+    if (g !== gen) return stale(t0);
     const n = ++turnNo;
     req = req && typeof req === 'object' ? req : {};
     let out;
     if ((failures < 2 || everLive) && process.env.BOB_BRAIN !== 'sim') {
       try {
         const { reply, firstMs } = await liveAsk(req, onSay, t0);
+        if (g !== gen) return stale(t0);
         failures = 0;
         everLive = true;
         out = { ...reply, simulated: false, ms: Date.now() - t0 };
         console.log(`brain: turn ${n} live, first token ${firstMs ?? '-'} ms, total ${out.ms} ms`);
       } catch (err) {
+        if (g !== gen) return stale(t0);
         failures++;
         console.warn(`brain: Claude Code unavailable (${err.message}); using demo script`);
         if (everLive) {
@@ -758,6 +764,7 @@ function warm() {
 
 // New conversation: kill the process and forget the session id and demo state.
 function reset() {
+  gen++;
   if (session) session.kill();
   session = null;
   if (eyes) eyes.kill();

@@ -11,7 +11,8 @@ const list = (ports) => JSON.stringify({ detected_ports: ports.map(([address, fq
 function fake(ports, compile = { code: 0, out: 'Sketch uses 2000 bytes', err: '' }) {
   const calls = [];
   const exec = (file, args, opts, cb) => {
-    calls.push({ file, args, opts });
+    const sketch = args[0] === 'compile' ? fs.readdirSync(args[6]).map((n) => fs.readFileSync(path.join(args[6], n), 'utf8')).join('') : null;
+    calls.push({ file, args, opts, sketch });
     if (args[0] === 'board') return cb(null, list(ports), '');
     const e = compile.code ? Object.assign(new Error('exit'), { code: compile.code, killed: !!compile.killed }) : null;
     cb(e, compile.out, compile.err);
@@ -28,8 +29,9 @@ test('flash: uploads to the port whose board matches, and the program never reac
   const c = f.calls[1];
   assert.deepEqual(c.args.slice(0, 6), ['compile', '--fqbn', 'arduino:avr:uno', '--upload', '-p', '/dev/cu.usbmodem1101']);
   assert.ok(!c.args.join(' ').includes('Servo'));                     // the source is only in the file
-  assert.equal(fs.readFileSync(path.join(c.args[6], 'sweep.ino'), 'utf8'), SKETCH);
+  assert.equal(c.sketch, SKETCH);
   assert.equal(path.basename(c.args[6]), 'sweep');                    // folder named like the sketch
+  assert.ok(!fs.existsSync(path.dirname(c.args[6])));                 // the temp folder is gone after the upload
 });
 
 test('flash: a different Arduino on USB is compiled for what is really plugged in; one unknown USB port is used as asked', async () => {

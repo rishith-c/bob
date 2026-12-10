@@ -78,7 +78,11 @@ async function flash(req, { exec, cli = findCli(), tmp = os.tmpdir() } = {}) {
   const target = { port: found.port, board: found.board };
   // arduino-cli wants the sketch in a folder of the same name
   const name = file.replace(/\.[^.]*$/, '').replace(/[^\w-]/g, '_').replace(/^[^A-Za-z0-9]+/, '') || 'sketch';
-  const dir = path.join(fs.mkdtempSync(path.join(tmp, 'bob-sketch-')), name);
+  const root = fs.mkdtempSync(path.join(tmp, 'bob-sketch-'));
+  try { return await upload(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+
+  async function upload(root) {
+  const dir = path.join(root, name);
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, `${name}.ino`), source);
   const limit = target.board.startsWith('esp32') ? 240000 : 90000;   // an ESP32 build is much bigger than an AVR one
@@ -94,6 +98,7 @@ async function flash(req, { exec, cli = findCli(), tmp = os.tmpdir() } = {}) {
   const log = (r.out + '\n' + r.err).trim().slice(-1200);
   if (r.code === 0) return { ok: true, ...target, log };
   return { ok: false, ...target, reason: r.timedOut ? 'timeout' : built ? 'upload' : 'compile', line: errorLine(r.err + '\n' + r.out), log };
+  }
 }
 
 module.exports = { boards, flash, _internal: { findCli, pick, errorLine, BOARDS } };

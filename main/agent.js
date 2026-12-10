@@ -44,6 +44,7 @@ let lastPhase = 'plan';
 let notes = [];              // things that happened outside the agent (camera turns), told with the next message
 let queue = Promise.resolve();
 let failures = 0;
+let gen = 0;                // bumped by reset(): a turn asked before Start over must not touch the new conversation
 
 function voiceLib() { try { return require('./voice'); } catch { return null; } }
 // BOB_OFFLINE=1 (voice.js): never the agent, so connection.js falls through to the brain's scripted demo.
@@ -70,10 +71,11 @@ function open() {
   const s = { ws: null, waiting: null, partial: '', closed: false };
   s.ready = (async () => {
     const url = await signedUrl();
+    if (s.closed) throw new Error('agent conversation was reset');   // Start over while the url was on its way
     await new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
       s.ws = ws;
-      const timer = setTimeout(() => reject(new Error('agent did not answer the hello')), 10000);
+      const timer = setTimeout(() => { try { ws.close(); } catch {} reject(new Error('agent did not answer the hello')); }, 10000);
       ws.addEventListener('open', () => ws.send(JSON.stringify({
         type: 'conversation_initiation_client_data',
         conversation_config_override: { agent: { prompt: { prompt: systemPrompt() }, first_message: '', language: 'en' },
@@ -132,7 +134,9 @@ async function turn(text, onSay) {
 }
 
 function ask(req = {}, { onSay } = {}) {
+  const g = gen;
   const run = async () => {
+    if (g !== gen) return null;
     const text = typeof req.text === 'string' ? req.text.trim() : '';
     if (!text || !live() || failures >= 3) return null;
     const t0 = Date.now();
@@ -144,6 +148,7 @@ function ask(req = {}, { onSay } = {}) {
       console.log(`agent: ${r.ms} ms, phase ${r.phase}${r.action ? ', ' + r.action : ''}`);
       return r;
     } catch (e) {
+      if (g !== gen) return null;                     // asked before Start over: leave the new conversation alone
       failures++;
       console.warn('agent: failed:', e.message);
       if (session) { try { session.ws?.close(); } catch {} session = null; }
@@ -162,12 +167,13 @@ function phase(p) { if (p) lastPhase = p; }
 // Opens the conversation ahead of the first question, so the maker's first sentence doesn't wait for the connection.
 function warm() {
   if (!live() || (session && !session.closed)) return;
-  session = open();
-  session.ready.catch(() => { session = null; });
+  const s = session = open();
+  s.ready.catch(() => { if (session === s) session = null; });
 }
 
 function reset() {
-  if (session) { try { session.ws?.close(); } catch {} }
+  gen++;
+  if (session) { session.closed = true; try { session.ws?.close(); } catch {} }
   session = null; notes = []; lastPhase = 'plan'; failures = 0;
 }
 

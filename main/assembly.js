@@ -1,4 +1,4 @@
- // Assembly log (varun/claude, #17): one row per thing that happens in a build, for Databricks. Every step check Bob
+// Assembly log (varun/claude, #17): one row per thing that happens in a build, for Databricks. Every step check Bob
 // does becomes a row (passed or not, what was off in Bob's words, which attempt, time on the step), plus a row when a
 // plan is settled and when the build is done. Rows go to a local JSONL file first, so nothing is lost offline, then in
 // batches to the team's Databricks table through the Supabase function `log` (the Databricks token stays in Supabase
@@ -87,7 +87,8 @@ function reply(r) {
       return add({ kind: 'plan', steps_total: stepsTotal || null });
     }
   }
-  if (r.phase === 'done' && attempts.size) {
+  if (r.phase === 'done' && attempts.size && !doneLogged) {
+    doneLogged = true;               // the done line, the recap and any chat after it are one finished build
     const row = add({ kind: 'done', steps_total: stepsTotal || attempts.size, first_try: passedFirst.size });
     flush().catch(() => {});
     return row;
@@ -96,7 +97,8 @@ function reply(r) {
 }
 
 // Start over: a new build, a new session id.
-function reset() { lastBrief = ''; session = crypto.randomUUID(); project = ''; stepsTotal = 0; current = { id: null, since: 0 }; attempts.clear(); passedFirst.clear(); }
+let doneLogged = false;
+function reset() { doneLogged = false; lastBrief = ''; session = crypto.randomUUID(); project = ''; stepsTotal = 0; current = { id: null, since: 0 }; attempts.clear(); passedFirst.clear(); }
 
 // The newest TAIL_BYTES of the log (thousands of checks): coach() reads it before every plan, and the file only grows.
 // The first line of a cut read is partial; JSON.parse drops it.
